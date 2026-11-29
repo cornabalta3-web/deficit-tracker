@@ -724,7 +724,9 @@ function todayISO() {
     comidaAbierta = null; showIdeas = false; gastoFecha = null; editandoInicio = false;
     render();
     // Foco diferido: el textarea recién existe después de redibujar.
-    if (capturaTab === "comida") setTimeout(function () {
+    // v27: con Lo de siempre cargado no se abre el teclado: lo primero que ves
+    // son tus comidas de siempre, y para escribir tocás el cuadro.
+    if (capturaTab === "comida" && !listaFrecuentes().length) setTimeout(function () {
       const t = document.getElementById("dictation-textarea");
       if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
     }, 50);
@@ -1226,9 +1228,9 @@ function todayISO() {
         <div class="small dim" style="font-weight:700;margin-bottom:6px;">Antes de arrancar</div>
         <div style="font-size:26px;font-weight:700;margin-bottom:8px;">Contame sobre vos</div>
         <div class="small dim" style="margin-bottom:24px;">Con estos datos calculo tu gasto calórico base personal, para que el déficit se ajuste a tu cuerpo desde el primer día.</div>
-        <div class="card" style="margin-bottom:0;">
+        <div class="p-tarjeta" style="padding:18px;">
           <div class="grid2" style="margin-bottom:12px;">
-            <div><label class="label">Peso actual (kg)</label><input id="ob-cw" type="text" inputmode="decimal" value="${esc(f.currentWeight)}"></div>
+            <div><label class="label">Peso inicial (kg)</label><input id="ob-cw" type="text" inputmode="decimal" placeholder="El de hoy" value="${esc(f.currentWeight)}"></div>
             <div><label class="label">Peso objetivo (kg)</label><input id="ob-gw" type="text" inputmode="decimal" value="${esc(f.goalWeight)}"></div>
           </div>
           <div class="grid2" style="margin-bottom:12px;">
@@ -1245,14 +1247,14 @@ function todayISO() {
             <div><label class="label">Fecha objetivo</label><input id="ob-date" type="date" value="${esc(f.goalDate)}"></div>
           </div>
           <div class="xs dim" style="background:var(--surfaceRaised);border-radius:8px;padding:10px;margin-bottom:14px;">
-            No preguntamos tu nivel de actividad a propósito: el gasto base es tu metabolismo basal + un margen mínimo de movimiento diario (como si no entrenaras). El ejercicio de cada día lo sumás desde el +, o moviendo la barra de tu gasto en Hoy.
+            No te preguntamos cuánto te movés: tu gasto base es como si no entrenaras. El ejercicio de cada día lo sumás desde el +, o poniendo lo que marca tu pulsera en Tu gasto de hoy.
           </div>
-          ${onboardError ? `<div class="small" style="color:var(--rust);background:var(--surfaceRaised);border:1px solid var(--rust);border-radius:8px;padding:10px 12px;margin-bottom:14px;line-height:1.45;">${esc(onboardError)}</div>` : ""}
+          ${onboardError ? `<div class="small" style="color:var(--rojoTexto);background:var(--surfaceRaised);border:1px solid var(--rojoTexto);border-radius:8px;padding:10px 12px;margin-bottom:14px;line-height:1.45;">${esc(onboardError)}</div>` : ""}
           <button class="btn-primary" onclick="completeOnboarding()">Calcular mi gasto base y empezar</button>
         </div>
-        <div class="card" style="margin:16px 0 0;">
-          <div class="small" style="font-weight:700;">¿Ya la usabas en otro celular?</div>
-          ${recuperarHTML("Pegá el código de Ajustes → Tus datos en la nube del celular viejo. Se baja todo y no hace falta completar lo de arriba.", true)}
+        <div class="p-tarjeta" style="padding:18px;margin-top:16px;">
+          <div style="font-size:15px;font-weight:700;">¿Ya la usabas en otro celular?</div>
+          ${recuperarHTML("Pegá el código de Ajustes → Nube y respaldo del otro celular. Se baja todo y no hace falta completar lo de arriba.", true)}
         </div>
       </div>`;
   }
@@ -1864,6 +1866,37 @@ function todayISO() {
   //   superavit comiste más de lo que gastaste (el único con ▲)
   let semanaSel = null;
   window.selDiaSemana = function (i) { semanaSel = semanaSel === i ? null : i; render(); };
+  // v27: el déficit planeado de cada día queda anotado (goal.planDia) tal como
+  // era ese día. Antes se usaba el de hoy para toda la semana: si cambiabas la
+  // fecha objetivo (o se vencía), el plan de los días que ya pasaron se
+  // recalculaba para atrás y la semana cambiaba sin que cambiara lo comido.
+  function planDe(fecha, c, meta) {
+    if (fecha === c.todayStr) return meta;
+    const p = goal.planDia && goal.planDia[fecha];
+    return typeof p === "number" && isFinite(p) ? p : meta;
+  }
+  // Anota el plan de hoy (se actualiza mientras es hoy) y el de los días de la
+  // semana que todavía no lo tienen (datos de antes de esto: van con el de hoy).
+  // Guarda solo si algo cambió; tira lo de más de 14 días.
+  function anotarPlanes(c) {
+    if (!goal.onboarded || !c || !c.todayStr) return;
+    const meta = metaDiaria(c);
+    if (!isFinite(meta)) return;
+    const viejo = goal.planDia && typeof goal.planDia === "object" ? goal.planDia : {};
+    const nuevo = {};
+    const corte = addDaysISO(c.todayStr, -14);
+    Object.keys(viejo).forEach((k) => { if (k >= corte && k < c.todayStr && typeof viejo[k] === "number") nuevo[k] = viejo[k]; });
+    for (let i = 6; i >= 1; i--) {
+      const fecha = addDaysISO(c.todayStr, -i);
+      if (nuevo[fecha] == null && c.dayStats.some((x) => x.date === fecha)) nuevo[fecha] = meta;
+    }
+    nuevo[c.todayStr] = meta;
+    const a = Object.keys(viejo).sort().map((k) => k + ":" + viejo[k]).join(",");
+    const b = Object.keys(nuevo).sort().map((k) => k + ":" + nuevo[k]).join(",");
+    if (a === b) return;
+    goal = { ...goal, planDia: nuevo };
+    persistGoal();
+  }
   function datosSemana(c) {
     const meta = metaDiaria(c);
     const dias = [];
@@ -1872,13 +1905,14 @@ function todayISO() {
       const d = c.dayStats.find((x) => x.date === fecha);
       const esHoy = fecha === c.todayStr;
       const gasto = d ? d.gasto : goal.maintenance;
-      const limite = Math.max(0, gasto - meta);
+      const plan = planDe(fecha, c, meta);
+      const limite = Math.max(0, gasto - plan);
       const consumido = d ? d.consumed : 0;
       let estado = "vacio";
       if (esHoy) estado = "hoy";
       else if (d && d.cheat) estado = "cheat";
       else if (d) estado = consumido <= limite ? "meta" : consumido <= gasto ? "deficit" : "superavit";
-      dias.push({ fecha, d, esHoy, limite, gasto, consumido, proteina: d ? d.protein : 0, estado,
+      dias.push({ fecha, d, esHoy, plan, limite, gasto, consumido, proteina: d ? d.protein : 0, estado,
         // Sin ejercicio ni total de una app, el gasto es solo el basal.
         soloBasal: !!d && !d.usedAppTotal && !d.exercise });
     }
@@ -2474,7 +2508,7 @@ function todayISO() {
       : `Todavía no pusiste el de tu pulsera: usamos tu base, ${kcal(info.base)}.`;
     h += `<div class="small dim" style="line-height:1.45;margin-top:-4px">${fuente}</div>`;
     // Lo que hiciste ese día: ejercicios (se pueden quitar) y entrenamientos.
-    let lista = info.items.map((x) => `<button class="p-gasto-fila" onclick="pedirQuitarEjercicio('${fecha}', '${x.id}')" aria-label="Quitar ${esc(x.nombre)}">${icon("llama", "var(--acento)", 17, 2.2)}<span style="flex:1;min-width:0;text-align:left"><b>${esc(x.nombre)}</b>${x.min ? ` · ${textoMinutos(Number(x.min) || 0)}` : ""}</span><span class="dim" style="flex-shrink:0">${x.incluido ? "ya en tu pulsera" : `+${kcal(x.kcal)}`}</span></button>`).join("");
+    let lista = info.items.map((x) => `<button class="p-gasto-fila" onclick="pedirQuitarEjercicio('${fecha}', '${x.id}')" aria-label="Quitar ${esc(x.nombre)}">${icon("llama", "var(--acento)", 17, 2.2)}<span style="flex:1;min-width:0;text-align:left"><b>${esc(x.nombre)}</b>${x.min && !/\d\s*(min|h)\b/i.test(x.nombre) ? ` · ${textoMinutos(Number(x.min) || 0)}` : ""}</span><span class="dim" style="flex-shrink:0">${x.incluido ? "ya en tu pulsera" : `+${kcal(x.kcal)}`}</span></button>`).join("");
     if (info.suelto > 0) lista += `<div class="p-gasto-fila">${icon("llama", "var(--acento)", 17, 2.2)}<span style="flex:1"><b>Ejercicio</b></span><span class="dim">+${kcal(info.suelto)}</span></div>`;
     if (lista) h += `<div style="display:flex;flex-direction:column;gap:6px">${lista}</div>`;
     h += gymDelDiaHTML(fecha);
@@ -2634,21 +2668,29 @@ function todayISO() {
   // esos mismos días. Hoy cuenta con tope en lo planeado: mientras no te pases
   // de tu número, va como planeado (si no, a la mañana el aro se llenaría solo).
   // Así un día de más se ve compensado (o no) por el resto de la semana.
-  function semanaAro(c, e) {
+  // Es la única cuenta de la semana: la usan el aro de Hoy y "Tu semana" de
+  // Progreso, así las dos pantallas dicen lo mismo con los mismos números.
+  // "Vas bien" es llegar al 90 % de lo planeado.
+  function cuentaSemana(c, gastoHoy) {
     const s = datosSemana(c);
     const meta = s.meta;
-    if (!(meta > 0)) return null;
     const pasados = s.dias.filter((x) => x.d && !x.esHoy);
-    const hoy = Math.min(meta, e.gasto - e.consumido);
+    const gHoy = gastoHoy != null ? gastoHoy : gastoInfo(c.todayStr).total;
+    const cHoy = c.todayStats ? c.todayStats.consumed : 0;
+    const hoy = Math.min(meta, gHoy - cHoy);
     const deficit = pasados.reduce((t, x) => t + (x.gasto - x.consumido), 0) + hoy;
-    const plan = meta * (pasados.length + 1);
-    const llego = deficit >= plan;
-    const vasBien = deficit >= plan * 0.9;
-    const ayer = s.dias[s.dias.length - 2];
+    const plan = pasados.reduce((t, x) => t + x.plan, 0) + meta;
+    const llego = plan > 0 && deficit >= plan;
+    const vasBien = plan > 0 && deficit >= plan * 0.9;
+    return { s, pasados, deficit, plan, llego, vasBien, pct: plan > 0 ? Math.max(0, Math.min(1, deficit / plan)) : 0 };
+  }
+  function semanaAro(c, e) {
+    const w = cuentaSemana(c, e.gasto);
+    if (!(w.s.meta > 0) || !(w.plan > 0)) return null;
+    const ayer = w.s.dias[w.s.dias.length - 2];
     const pasoAyer = ayer && ayer.d && !ayer.d.cheat && ayer.consumido > ayer.limite ? ayer.consumido - ayer.limite : 0;
-    let frase = "";
-    if (pasoAyer >= 50 && vasBien) frase = `Ayer te pasaste ${kcal(pasoAyer)}, pero en la semana vas bien.`;
-    return { deficit, plan, llego, vasBien, pct: plan > 0 ? Math.max(0, Math.min(1, deficit / plan)) : 0, frase };
+    w.frase = pasoAyer >= 50 && w.vasBien ? `Ayer te pasaste ${kcal(pasoAyer)}, pero en la semana vas bien.` : "";
+    return w;
   }
   function colorDeEstado(est) {
     return est.tipo === "cheat" ? "var(--cheat)" : est.tipo === "casi" ? "var(--ojo)" : est.tipo === "demas" ? "var(--rojo)" : "var(--bien)";
@@ -2660,7 +2702,7 @@ function todayISO() {
     // Llena, va como un círculo entero (con el trazo cortado quedaba una muesca arriba).
     const rS = e.radio + 22;
     const aroSemana = !w ? ""
-      : w.llego ? `<circle cx="135" cy="135" r="${rS.toFixed(2)}" fill="none" stroke="var(--bien)" stroke-width="9" style="filter:var(--glowBien)"></circle>`
+      : w.llego ? `<circle cx="135" cy="135" r="${rS.toFixed(2)}" fill="none" stroke="var(--bien)" stroke-opacity=".45" stroke-width="9"></circle>`
       : anilloSVG({ size: 270, r: rS, grosor: 9, est: { tipo: "falta", pct: w.pct }, punta: false });
     const aria = e.aria + (w ? `. Semana: ${kcal(w.deficit)} de ${kcal(w.plan)} kcal de déficit` : "");
     return `<svg role="img" aria-label="${esc(aria)}" width="100%" height="100%" viewBox="0 0 270 270" style="overflow:visible;display:block">${aroSemana}${anilloSVG({ size: 270, r: e.radio, grosor: 18, est: e.est, ticks: !w })}</svg>
@@ -2673,7 +2715,7 @@ function todayISO() {
     if (!w) return "";
     const marca = (color) => `<i aria-hidden="true" style="width:14px;height:5px;border-radius:3px;background:${color};flex-shrink:0"></i>`;
     const semana = w.deficit < 0 ? `−${kcal(-w.deficit)}` : kcal(w.deficit);
-    return `<div class="p-leyenda"><span>${marca(colorDeEstado(e.est))}Hoy</span><span>${marca(w.llego ? "var(--bien)" : "var(--falta)")}Semana: ${semana} de ${kcal(w.plan)}</span></div>`;
+    return `<div class="p-leyenda"><span>${marca(colorDeEstado(e.est))}Hoy</span><span>${marca(w.llego ? "color-mix(in srgb, var(--bien) 45%, transparent)" : "var(--falta)")}Semana: ${semana} de ${kcal(w.plan)}</span></div>`;
   }
   function explicacionHTML(c, e) {
     const objetivoKg = esc(String(goal.goalWeight).replace(".", ","));
@@ -2727,7 +2769,8 @@ function todayISO() {
   // v20: "Tu meta" se ve de entrada. Lo guardado antes (v < 2) se corrige una
   // vez; desde el próximo cambio en Editar tu inicio queda con v 2.
   // v27 (v 3): el gasto y la meta arrancan cerradas una vez, aunque las hayas
-  // dejado abiertas; el orden que guardaste se respeta.
+  // dejado abiertas, y tu número sube al principio; el resto del orden que
+  // guardaste se respeta.
   const OCULTAS_DE_ENTRADA = ["semana"];
   const CERRADAS_DE_ENTRADA = ["gasto", "objetivo"];
   function configInicio() {
@@ -2739,6 +2782,8 @@ function todayISO() {
     if (!(g.v >= 2)) ocultas = ocultas.filter((id) => id !== "objetivo");
     const abiertas = { ...(g.abiertas || {}) };
     if (!(g.v >= 3)) CERRADAS_DE_ENTRADA.forEach((id) => { abiertas[id] = false; });
+    // v27: lo que te queda para comer va primero, aunque antes lo hayas bajado.
+    if (!(g.v >= 3)) { orden.splice(orden.indexOf("numero"), 1); orden.unshift("numero"); }
     delete abiertas.numero;
     return { orden, ocultas, abiertas };
   }
@@ -2756,7 +2801,7 @@ function todayISO() {
   // Guarda ya migrado (v 3), así lo de fábrica no vuelve a pisar lo tuyo.
   function guardarInicio(cambios) {
     const cfg = configInicio();
-    goal = { ...goal, inicio: { ...(goal.inicio || {}), ocultas: cfg.ocultas, abiertas: cfg.abiertas, ...cambios, v: 3 } };
+    goal = { ...goal, inicio: { ...(goal.inicio || {}), orden: cfg.orden, ocultas: cfg.ocultas, abiertas: cfg.abiertas, ...cambios, v: 3 } };
     persistGoal();
   }
   window.plegar = function (id) {
@@ -2815,7 +2860,7 @@ function todayISO() {
           ${barraMacroHTML(v, meta, tipo, 0.15 + i * 0.1)}
         </div>`;
       }).join("")}</div>
-      <div class="xs dim" style="margin-top:10px">Tu plan: ${esc(o.dieta.nombre.toLowerCase())}. Lo cambiás en Nutrientes.</div>`;
+      <div class="xs dim" style="margin-top:10px">Tu plan: ${esc(o.dieta.nombre.toLowerCase())}. Lo cambiás en Ajustes.</div>`;
     }
     return h + `</div>`;
   }
@@ -2978,17 +3023,20 @@ function todayISO() {
   // ---------- tu semana y tu objetivo ----------
   // Un anillo para la semana entera, con los mismos tres estados que el día:
   // el número de la semana es lo que gastaste menos el déficit planeado.
+  // v27: el déficit y el plan son los de cuentaSemana (los mismos del aro de
+  // Hoy, con hoy incluido); comido y gasto por día, de los días completos.
   function semanaPulso(c) {
-    const s = datosSemana(c);
-    const hechos = s.dias.filter((x) => x.d && !x.esHoy);
+    const w = cuentaSemana(c);
+    const s = w.s;
+    const hechos = w.pasados;
     const comido = hechos.reduce((t, x) => t + x.consumido, 0);
     const gasto = hechos.reduce((t, x) => t + x.gasto, 0);
-    const plan = s.meta * hechos.length;
-    const deficit = gasto - comido;
-    const numero = gasto - plan;
+    const plan = w.plan;
+    const deficit = w.deficit;
     let est, palabra, frase;
     if (!hechos.length) { est = { tipo: "bien", pct: 0 }; palabra = ""; frase = "Todavía no hay días completos en esta semana."; }
-    else if (comido <= numero) { est = { tipo: "bien", pct: numero > 0 ? comido / numero : 1 }; palabra = "Bien"; frase = "vas según lo planeado."; }
+    else if (w.llego) { est = { tipo: "bien", pct: 1 }; palabra = "Bien"; frase = "vas según lo planeado."; }
+    else if (w.vasBien) { est = { tipo: "bien", pct: w.pct }; palabra = "Bien"; frase = "vas cerca de lo planeado."; }
     else if (deficit >= 0) { est = { tipo: "casi", extra: plan > 0 ? (plan - deficit) / plan : 1 }; palabra = "Casi"; frase = "bajaste, pero menos de lo planeado."; }
     else { est = { tipo: "demas" }; palabra = "De más"; frase = "esta semana comiste más de lo que gastaste."; }
     const cuenta = { meta: 0, deficit: 0, superavit: 0, cheat: 0 };
@@ -3569,7 +3617,9 @@ function todayISO() {
       return h;
     }
     const o = objetivosDelDia(c);
-    h += `<div class="row" style="justify-content:space-between;align-items:baseline;gap:10px">
+    const hayFrecuentes = listaFrecuentes().length > 0;
+    if (hayFrecuentes) h += frecuentesPulso(c);
+    h += `<div class="row" style="justify-content:space-between;align-items:baseline;gap:10px${hayFrecuentes ? ";margin-top:6px" : ""}">
         <label for="dictation-textarea" style="font-size:22px;font-weight:800;letter-spacing:-.3px">¿Qué comiste?</label>
         <span class="small dim" style="font-weight:600">${fecha !== c.todayStr ? `Para el ${esc(formatDate(fecha))}` : o.cheat ? "Día cheat" : `Te quedan ${kcal(o.quedan)}`}</span>
       </div>
@@ -3596,10 +3646,9 @@ function todayISO() {
       </div>`;
     if (errorMsg) h += `<div class="small" style="color:var(--rojoTexto)">${esc(errorMsg)}</div>`;
     h += momentosChips(fecha);
-    h += frecuentesPulso(c);
+    if (!hayFrecuentes) h += frecuentesPulso(c);
     h += `<div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
         <button class="btn-primary big-btn" onclick="analyze()" ${analyzing ? "disabled" : ""}>${analyzing ? '<span class="spin">↻</span> Analizando…' : "Analizar"}</button>
-        <div class="xs dim" style="text-align:center">Analizar usa la IA. Lo de siempre se carga sin usarla.</div>
       </div>`;
     return h;
   }
@@ -4487,7 +4536,8 @@ function todayISO() {
   window.toggleTodasFaltan = function () { verTodasFaltan = !verTodasFaltan; render(); };
   window.elegirPeriodoNutr = function (p) { periodoNutr = Number(p) || 0; animarPantalla = true; render(); };
   function analisisNutrientes(c) {
-    const desde = periodoNutr > 0 ? addDaysISO(c.todayStr, -periodoNutr) : "0000-00-00";
+    // Sin hoy (está a medio cargar). Con 7 días, la misma ventana que Tu semana.
+    const desde = periodoNutr > 0 ? addDaysISO(c.todayStr, -(periodoNutr - 1)) : "0000-00-00";
     const dias = c.dayStats.filter((d) => d.date < c.todayStr && d.date >= desde);
     if (!dias.length) return null;
     const comidas = [].concat.apply([], dias.map((d) => d.meals));
@@ -4699,12 +4749,16 @@ function todayISO() {
     h += `</div>`;
     if (c.calibration) {
       const cal = c.calibration;
-      const kgWord = cal.actualKgLost >= 0 ? "bajaste" : "subiste";
+      // v27: en ritmo por semana. Con "en 19 días bajaste 1,7 kg" había en la
+      // misma pantalla dos cifras distintas de cuánto bajaste (la de Tu peso es
+      // desde que arrancaste).
+      const porSemana = (kg) => fmtKg(Math.abs(kg) / Math.max(1, cal.days) * 7);
+      const rumbo = (kg) => (kg >= 0 ? "bajando" : "subiendo");
       const dirWord = cal.discrepancyPerDay > 0 ? "más alto" : "más bajo";
       const wasCapped = Math.abs(cal.discrepancyPerDay) > Math.abs(cal.cappedAdjustment);
       h += `<div class="p-tarjeta" style="box-shadow:inset 0 0 0 2px var(--ojo)">
         <div class="row gap8" style="align-items:center;margin-bottom:8px">${icon("tune", "var(--ojoTexto)", 17)}<div style="font-weight:800">Ajuste sugerido</div></div>
-        <div class="small dim" style="line-height:1.45;margin-bottom:12px">En ${cal.days} días ${kgWord} ${fmtKg(Math.abs(cal.actualKgLost))} kg en la balanza, y por lo que cargaste daba ${fmtKg(Math.abs(cal.trackedKgLost))} kg. Tu gasto base real parece estar ${dirWord}: cerca de <b style="color:var(--text)">${kcal(cal.suggestedMaintenance)} kcal</b>, no ${kcal(goal.maintenance)}.</div>
+        <div class="small dim" style="line-height:1.45;margin-bottom:12px">Tu balanza viene ${rumbo(cal.actualKgLost)} ${porSemana(cal.actualKgLost)} kg por semana, y por lo que cargaste tendrías que ir ${rumbo(cal.trackedKgLost)} ${porSemana(cal.trackedKgLost)}. Tu gasto base real parece estar ${dirWord}: cerca de <b style="color:var(--text)">${kcal(cal.suggestedMaintenance)} kcal</b>, no ${kcal(goal.maintenance)}.</div>
         ${Math.abs(cal.discrepancyPerDay) > 800 ? `<div class="xs" style="color:var(--rojoTexto);margin-bottom:10px">Este desajuste es muy grande para ser solo metabolismo: fijate si te faltó cargar alguna comida o algún día entero.</div>` : ""}
         ${wasCapped ? `<div class="xs dim" style="margin-bottom:10px">Para no sobrecorregir con pocos datos, el ajuste se aplica de a pasos de máximo 400 kcal/día.</div>` : ""}
         <div class="row gap10">
@@ -4875,6 +4929,7 @@ function todayISO() {
 
   function renderApp() {
     const c = computeCtx();
+    anotarPlanes(c);
     let html = "";
     if (activeTab === "nutrientes") html += screenNutrientes(c);
     else if (activeTab === "historial") html += screenHistorial(c);
