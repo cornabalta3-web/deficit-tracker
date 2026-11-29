@@ -354,8 +354,8 @@
 
   const N = window.Nutrientes;
   const KCAL_PER_KG = 7700;
-  const APP_VERSION = "v27-html · Números confiables";
-  const DEFAULT_GOAL = { currentWeight: null, goalWeight: null, goalDate: "", maintenance: 2200, height: null, age: null, gender: "male", onboarded: false, surplusAlertThreshold: 300, theme: "dark", tema: "auto", inicio: null, ejercicios: [], proteinTarget: null, dieta: "equilibrada", comidas: ["Desayuno", "Almuerzo", "Merienda", "Cena"] };
+  const APP_VERSION = "v27-html · Hoy más simple, anillo semanal y números confiables";
+  const DEFAULT_GOAL = { currentWeight: null, goalWeight: null, goalDate: "", maintenance: 2200, height: null, age: null, gender: "male", onboarded: false, theme: "dark", tema: "auto", inicio: null, ejercicios: [], proteinTarget: null, dieta: "equilibrada", comidas: ["Desayuno", "Almuerzo", "Merienda", "Cena"] };
 
   let meals = [];
   let dayMeta = {};
@@ -502,7 +502,7 @@ function todayISO() {
 
   // ---------- balance del día: verde y signo menos = déficit, amarillo/rojo y signo más = superávit ----------
   function formatBalance(net) {
-    const threshold = goal.surplusAlertThreshold || 300;
+    const threshold = 300; // v27: fijo (antes se podía cambiar en Ajustes y nadie lo tocaba)
     if (net >= 0) return { text: "-" + Math.round(net).toLocaleString("es-AR") + " kcal", color: "var(--sage)" };
     const surplus = Math.abs(net);
     return { text: "+" + Math.round(surplus).toLocaleString("es-AR") + " kcal", color: surplus <= threshold ? "var(--amber)" : "var(--rust)" };
@@ -606,7 +606,7 @@ function todayISO() {
       ${chip("fibra_g", "Fibra")}${chip("azucares_g", "Azúcares")}${chip("sodio_mg", "Sodio")}${chip("grasas_saturadas_g", "Saturadas")}
     </div>`;
     if (sinDetalle > 0) {
-      h += `<div class="xs dim" style="margin-top:10px;">${sinDetalle} comida${sinDetalle !== 1 ? "s" : ""} sin detalle (cargada${sinDetalle !== 1 ? "s" : ""} antes de esta versión o completada${sinDetalle !== 1 ? "s" : ""} sola${sinDetalle !== 1 ? "s" : ""}): las vitaminas y minerales pueden dar de menos.</div>`;
+      h += `<div class="xs dim" style="margin-top:10px;">Sin datos de vitaminas en ${sinDetalle} comida${sinDetalle !== 1 ? "s" : ""}: pueden dar de menos.</div>`;
     }
     h += `<button class="btn-secondary" style="width:100%;margin-top:12px;" onclick="${accion}">${abierto ? "Ocultar" : "Ver"} macro y micronutrientes</button>`;
     if (abierto) {
@@ -1311,21 +1311,22 @@ function todayISO() {
   // dividir, y acá necesitamos que dos fechas iguales den 0 para ubicar puntos.
   function dayDiff(a, b) { return Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000); }
 
-  // v19: Hoy, Nutrientes (en lugar de Dieta), el +, Historial y Progreso.
-  // Ajustes sigue arriba a la derecha.
+  // v27: Hoy, Historial, el +, Progreso y Ajustes. Nutrientes deja de ser
+  // pestaña: se abre desde Progreso (y mientras la mirás, queda prendido
+  // Progreso). Ajustes ya no está arriba a la derecha: un solo camino.
   function navMarkup() {
     const item = (tab, ic, label) => {
-      const on = activeTab === tab;
+      const on = activeTab === tab || (tab === "progreso" && activeTab === "nutrientes");
       return `<button class="${on ? "on" : ""}" onclick="setTab('${tab}')" ${on ? 'aria-current="page"' : ""}>${icon(ic, "currentColor", 23, on ? 2.2 : 1.9)}<span>${label}</span></button>`;
     };
     return `<nav class="nav" aria-label="Secciones">
       ${item("hoy", "anillo", "Hoy")}
-      ${item("nutrientes", "manzana", "Nutrientes")}
+      ${item("historial", "reloj", "Historial")}
       <div style="display:flex;justify-content:center;">
         <button class="cap" onclick="openCapture()" aria-label="Cargar comida o ejercicio">${icon("plus", "var(--fabInk)", 26, 2.6)}</button>
       </div>
-      ${item("historial", "reloj", "Historial")}
       ${item("progreso", "pulso", "Progreso")}
+      ${item("ajustes", "sliders", "Ajustes")}
     </nav>`;
   }
 
@@ -1336,11 +1337,12 @@ function todayISO() {
     return `<div class="pie">Déficit · versión ${v}</div>`;
   }
 
-  // Encabezado de las pantallas que no están en la barra: vuelven a Hoy.
-  function topbarVolver(titulo, derecha) {
-    return `<div class="topbar">
-      <button class="back-btn" onclick="setTab('hoy')" aria-label="Volver a Hoy">${icon("back", "var(--textDim)", 22)}<span style="font-size:22px;font-weight:700;">${titulo}</span></button>
-      ${derecha || ""}
+  // Encabezado de las pantallas que no están en la barra (Nutrientes): una
+  // flecha que vuelve a la pestaña de donde se abren.
+  function cabezaVolver(titulo, tab, nombreTab) {
+    return `<div class="p-cabeza" style="justify-content:flex-start;gap:4px">
+      <button class="icon-btn" style="margin-left:-10px" onclick="setTab('${tab}')" aria-label="Volver a ${nombreTab}">${icon("back", "var(--text)", 24, 2.2)}</button>
+      <div class="p-titulo">${titulo}</div>
     </div>`;
   }
 
@@ -2044,26 +2046,31 @@ function todayISO() {
     render();
   };
 
+  // Nube y respaldo (v27): una sola tarjeta. La nube guarda sola; el archivo
+  // es para quien quiera tener su copia aparte.
   function nubeHTML() {
     const e = estadoNube();
-    let h = `<div class="card" style="border-color:var(--sage);">
-      <div class="row gap10" style="align-items:center;">
-        <span class="nube-icono">${icon("nube", "var(--sage)", 20, 1.9)}</span>
-        <div>
-          <div class="title">Tus datos en la nube</div>
-          <div id="nube-estado" class="xs" style="color:${e.color};margin-top:2px;">${esc(e.texto)}</div>
-        </div>
-      </div>
-      <div class="small dim" style="line-height:1.45;margin-top:12px;">Cada comida, pesaje y ajuste se guarda solo. Si cambiás de celular o se borra el navegador, no perdés nada.</div>
-      <div class="hero-label" style="margin-top:16px;">Tu código</div>
+    let h = `<div class="p-tarjeta">
+      <div class="p-cab"><span class="p-cab-titulo">${icon("nube", "var(--acento)", 20, 2.2)}Nube y respaldo</span><span id="nube-estado" class="p-cab-resumen" style="color:${e.color}">${esc(e.texto)}</span></div>
+      <div class="small dim" style="line-height:1.45;margin-top:8px;">Todo se guarda solo. Si cambiás de celular, con tu código recuperás todo.</div>
+      <div class="p-titulito" style="margin-top:14px;font-size:13px">Tu código</div>
       <div class="row gap10" style="align-items:center;margin-top:6px;">
         <div class="codigo">${esc(nube.codigo || "—")}</div>
         <button class="btn-secondary" style="min-height:48px;" onclick="copiarCodigo()">Copiar</button>
       </div>
-      <div class="xs dim" style="line-height:1.45;margin-top:8px;">Guardalo en un lugar seguro, por ejemplo mandátelo por WhatsApp. Con este código se pueden ver tus datos: no se lo pases a nadie.</div>
+      <div class="xs dim" style="line-height:1.45;margin-top:8px;">Guardalo en un lugar seguro (por ejemplo, mandátelo por WhatsApp). No se lo pases a nadie: con él se ven tus datos.</div>
       <div class="divider"></div>
       <div class="small" style="font-weight:700;">¿Celular nuevo?</div>`;
-    h += recuperarHTML("Abrí la app en el celular nuevo, entrá acá y pegá el código del viejo. Se baja todo tu historial.");
+    h += recuperarHTML("Abrí la app en el celular nuevo, entrá acá y pegá el código del viejo.", true);
+    h += `<div class="divider"></div>
+      <div class="small" style="font-weight:700;">Copia en un archivo</div>
+      <div class="xs dim" style="margin-top:4px;line-height:1.45">Un archivo con todo, para guardarlo donde quieras.</div>
+      <div class="row gap10" style="flex-wrap:wrap;margin-top:10px">
+        <button class="btn-secondary" onclick="exportBackup()">Descargar respaldo</button>
+        <button class="btn-secondary" onclick="triggerImport()">Restaurar respaldo</button>
+        <input id="backup-file-input" type="file" accept="application/json" style="display:none" onchange="handleImportFile(this)">
+      </div>
+      ${importMsg ? `<div class="small" style="color:var(--bienTexto);margin-top:10px;">${esc(importMsg)}</div>` : ""}`;
     return h + `</div>`;
   }
 
@@ -2175,12 +2182,12 @@ function todayISO() {
   // Lo que la IA aprendió de tus correcciones: se ve y se puede borrar.
   function correccionesHTML() {
     const lista = Array.isArray(goal.correcciones) ? goal.correcciones : [];
-    let h = `<div class="card">
-      <div class="title" style="margin-bottom:8px;">Lo que la IA aprendió de vos</div>`;
+    let h = `<div class="p-tarjeta">
+      <div class="p-cab"><span class="p-cab-titulo">${icon("tune", "var(--acento)", 20, 2.2)}Lo que la IA aprendió de vos</span></div>`;
     if (!lista.length) {
-      return h + `<div class="small dim" style="line-height:1.45">Cuando corregís las calorías de una comida que analizó la IA, queda anotado acá y lo tiene en cuenta la próxima vez que cargues algo parecido.</div></div>`;
+      return h + `<div class="small dim" style="line-height:1.45;margin-top:8px">Cuando corregís las calorías de una comida, queda anotado acá y la IA lo tiene en cuenta la próxima vez que cargues algo parecido.</div></div>`;
     }
-    h += `<div class="small dim" style="margin-bottom:10px;line-height:1.45">La IA usa estas correcciones como referencia cuando cargás algo parecido.</div>
+    h += `<div class="small dim" style="margin:8px 0 10px;line-height:1.45">La IA usa estas correcciones cuando cargás algo parecido.</div>
       <div style="display:flex;flex-direction:column;gap:8px">${lista.slice(0, 12).map((x) => `<div class="row" style="justify-content:space-between;gap:10px;font-size:14px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.comida)}</span><span style="flex-shrink:0"><span class="dim" style="text-decoration:line-through">${kcal(x.ia)}</span> → <b>${kcal(x.corregido)}</b> kcal</span></div>`).join("")}</div>
       ${lista.length > 12 ? `<div class="xs dim" style="margin-top:6px">Y ${lista.length - 12} más, que ya no viajan: van las 12 últimas.</div>` : ""}
       <button class="btn-secondary" style="margin-top:12px;" onclick="olvidarCorrecciones()">Olvidarlas</button>
@@ -2189,106 +2196,99 @@ function todayISO() {
   }
 
   // ---------- PANTALLA: AJUSTES ----------
+  // v27: con el estilo de las otras pantallas y en orden de uso: tu objetivo,
+  // tu plan, gimnasio, lo que aprendió la IA, pantalla, nube y zona peligrosa.
+  // Los datos personales (para calcular el gasto base) quedan plegados debajo
+  // del campo que pisan.
+  let calcAbierto = false;
+  window.toggleCalcGasto = function () { calcAbierto = !calcAbierto; ajustesMsg = null; render(); };
+  window.elegirSexo = function (g) { if (g !== "male" && g !== "female") return; goal = { ...goal, gender: g }; persistGoal(); ajustesMsg = null; render(); };
   function screenAjustes(c) {
-    let h = `<div class="screen">${topbarVolver("Ajustes")}`;
+    const tit = (ic, t) => `<div class="p-cab"><span class="p-cab-titulo">${icon(ic, "var(--acento)", 20, 2.2)}${t}</span></div>`;
+    let h = `<div class="p-pantalla">
+      <div class="p-cabeza"><div class="p-titulo">Ajustes</div></div>`;
 
-    h += `<div class="card">
-      <div class="title" style="margin-bottom:10px;">Pantalla</div>
-      <div class="p-segmento" role="group" aria-label="Tema" style="grid-template-columns:repeat(3,minmax(0,1fr))">${[["auto", "Según la hora"], ["claro", "Claro"], ["oscuro", "Oscuro"]].map(([k, t]) => `<button aria-pressed="${(goal.tema || "auto") === k}" onclick="elegirTema('${k}')">${t}</button>`).join("")}</div>
-      <div class="xs dim" style="margin-top:8px;">Según la hora: claro de 7 a 20 y oscuro de noche.</div>
-      <button class="btn-secondary" style="margin-top:12px;" onclick="setTab('hoy');abrirEditarInicio()">Editar tu inicio</button>
-    </div>`;
-
-    h += nubeHTML();
-    h += correccionesHTML();
-
-    h += `<div class="card">
-      <div class="title" style="margin-bottom:12px;">Objetivo</div>
-      <div class="grid2" style="margin-bottom:12px;">
-        <div><label class="label">Peso inicial (kg)</label><input type="text" inputmode="decimal" value="${esc(goal.currentWeight)}" onchange="updateGoalField('currentWeight', this.value, true)"></div>
-        <div><label class="label">Peso objetivo (kg)</label><input type="text" inputmode="decimal" value="${esc(goal.goalWeight)}" onchange="updateGoalField('goalWeight', this.value, true)"></div>
+    const calc = calcAbierto || (ajustesMsg && ajustesMsg.tipo === "error");
+    h += `<div class="p-tarjeta">
+      ${tit("bandera", "Tu objetivo")}
+      <div class="grid2" style="margin-top:12px;">
+        <div><label class="label" for="aj-inicial">Peso inicial (kg)</label><input id="aj-inicial" type="text" inputmode="decimal" value="${esc(goal.currentWeight)}" onchange="updateGoalField('currentWeight', this.value, true)"></div>
+        <div><label class="label" for="aj-meta">Peso objetivo (kg)</label><input id="aj-meta" type="text" inputmode="decimal" value="${esc(goal.goalWeight)}" onchange="updateGoalField('goalWeight', this.value, true)"></div>
       </div>
-      <div class="grid2">
-        <div><label class="label">Fecha objetivo</label><input type="date" min="${addDaysISO(todayISO(), 1)}" value="${esc(goal.goalDate)}" onchange="updateGoalField('goalDate', this.value, false)"></div>
-        <div><label class="label">Gasto base diario (kcal)</label><input type="number" value="${esc(goal.maintenance)}" onchange="updateGoalField('maintenance', this.value, true)"></div>
-      </div>
+      <div class="xs dim" style="margin-top:6px;">El peso con el que arrancaste. El de hoy sale de tus pesajes en Progreso.</div>
+      <div style="margin-top:12px"><label class="label" for="aj-fecha">Fecha objetivo</label><input id="aj-fecha" type="date" min="${addDaysISO(todayISO(), 1)}" value="${esc(goal.goalDate)}" onchange="updateGoalField('goalDate', this.value, false)"></div>
       ${objetivoMsg ? `<div class="small" role="alert" style="margin-top:10px;line-height:1.45;color:var(--rojoTexto);font-weight:700;">${esc(objetivoMsg)}</div>` : ""}
-      <div class="xs dim" style="margin-top:10px;">Peso inicial: con el que arrancaste. Tu peso de hoy sale de tus pesajes en Progreso.</div>
-      <div class="xs dim" style="margin-top:6px;">Tu gasto base es donde arranca la barra de Hoy. Lo que hagas en el día lo sumás desde el +, o moviendo la barra hasta lo que diga tu reloj.</div>
-    </div>`;
-
-    h += `<div class="card">
-      <div class="title" style="margin-bottom:10px;">Umbral de superávit</div>
-      <div class="grid2"><div><label class="label">Amarillo → rojo a partir de (kcal)</label><input type="number" step="10" value="${esc(goal.surplusAlertThreshold ?? 300)}" onchange="updateGoalField('surplusAlertThreshold', this.value, true)"></div></div>
-      <div class="xs dim" style="margin-top:6px;">Un superávit por debajo de este número se muestra en amarillo; por encima, en rojo.</div>
-    </div>`;
-
-    h += `<div class="card">
-      <div class="title" style="margin-bottom:10px;">Datos personales</div>
-      <div class="grid2" style="margin-bottom:12px;">
-        <div><label class="label">Altura (cm)</label><input type="text" inputmode="decimal" placeholder="175" value="${esc(goal.height || "")}" onchange="updateGoalField('height', this.value, true)"></div>
-        <div><label class="label">Edad</label><input type="text" inputmode="numeric" placeholder="25" value="${esc(goal.age || "")}" onchange="updateGoalField('age', this.value, true)"></div>
+      <div class="divider" style="margin:14px 0"></div>
+      <div class="grid2">
+        <div><label class="label" for="aj-base">Gasto base (kcal por día)</label><input id="aj-base" type="number" value="${esc(goal.maintenance)}" onchange="updateGoalField('maintenance', this.value, true)"></div>
+        <div><label class="label" for="aj-prot">Proteína (g por día)</label><input id="aj-prot" type="number" value="${esc(goal.proteinTarget || calcProteinTarget(pesoActual()))}" onchange="updateGoalField('proteinTarget', this.value, true)"></div>
       </div>
-      <div style="margin-bottom:12px;"><label class="label">Sexo</label>
-        <select onchange="updateGoalField('gender', this.value, false)">
-          <option value="male" ${goal.gender === "male" ? "selected" : ""}>Masculino</option>
-          <option value="female" ${goal.gender === "female" ? "selected" : ""}>Femenino</option>
-        </select>
-      </div>
-      <div class="xs dim" style="margin-bottom:12px;">Este cálculo es siempre tu base sin ejercicio. El ejercicio se suma aparte, día a día, desde el +.</div>
-      <button class="btn-secondary" onclick="recalcMaintenance()">Recalcular gasto base</button>
-      ${ajustesMsg ? `<div class="small" style="margin-top:12px;line-height:1.45;color:${ajustesMsg.tipo === "error" ? "var(--rust)" : "var(--sage)"};">${esc(ajustesMsg.texto)}</div>` : ""}
-    </div>`;
+      <div class="xs dim" style="margin-top:6px;line-height:1.45">Gasto base: lo que gastás un día sin entrenar. Lo que marque tu pulsera lo ponés en Hoy.</div>
+      <div class="xs dim" style="margin-top:4px;line-height:1.45">Proteína: lo recomendado es 1,8 g por kilo de tu peso. Podés poner otro número.</div>
+      <div class="row gap8" style="flex-wrap:wrap;margin-top:10px">
+        <button class="btn-secondary" onclick="toggleCalcGasto()" aria-expanded="${!!calc}">${calc ? "Cerrar el cálculo" : "Calcular el gasto base"}</button>
+        <button class="btn-secondary" onclick="recalcProteinTarget()">Volver al recomendado</button>
+      </div>`;
+    if (calc) {
+      h += `<div class="p-explica" style="display:flex;flex-direction:column;gap:12px">
+        <div class="xs dim" style="line-height:1.45">Con tu altura, edad y sexo, y tu último pesaje.</div>
+        <div class="grid2">
+          <div><label class="label" for="aj-altura">Altura (cm)</label><input id="aj-altura" type="text" inputmode="decimal" placeholder="175" value="${esc(goal.height || "")}" onchange="updateGoalField('height', this.value, true)"></div>
+          <div><label class="label" for="aj-edad">Edad</label><input id="aj-edad" type="text" inputmode="numeric" placeholder="25" value="${esc(goal.age || "")}" onchange="updateGoalField('age', this.value, true)"></div>
+        </div>
+        <div><label class="label">Sexo</label>
+          <div class="p-segmento" role="group" aria-label="Sexo" style="grid-template-columns:repeat(2,minmax(0,1fr));background:var(--surface)">
+            <button aria-pressed="${goal.gender !== "female"}" onclick="elegirSexo('male')">Masculino</button>
+            <button aria-pressed="${goal.gender === "female"}" onclick="elegirSexo('female')">Femenino</button>
+          </div>
+        </div>
+        <button class="btn-primary" onclick="recalcMaintenance()">Calcular y usar</button>
+      </div>`;
+    }
+    if (ajustesMsg) h += `<div class="small" role="status" style="margin-top:10px;line-height:1.45;color:${ajustesMsg.tipo === "error" ? "var(--rojoTexto)" : "var(--bienTexto)"};font-weight:700">${esc(ajustesMsg.texto)}</div>`;
+    h += `</div>`;
+
+    h += planHTML(c);
 
     // Gimnasio: por defecto las calorías las cuenta la pulsera y el
     // entrenamiento queda solo como registro de rutina, kilos y progreso.
-    h += `<div class="card">
-      <div class="title" style="margin-bottom:10px;">Gimnasio</div>
-      <div class="label">Las calorías del gimnasio</div>
+    h += `<div class="p-tarjeta">
+      ${tit("pesa", "Gimnasio")}
+      <div class="small" style="font-weight:700;margin:12px 0 8px">Las calorías del gimnasio</div>
       <div class="p-segmento" role="group" aria-label="Las calorías del gimnasio" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-        <button style="font-size:14px" aria-pressed="${!gymSumaKcal()}" onclick="elegirGymKcal(false)">Las cuenta mi pulsera</button>
-        <button style="font-size:14px" aria-pressed="${gymSumaKcal()}" onclick="elegirGymKcal(true)">Sumalas a mi gasto</button>
+        <button aria-pressed="${!gymSumaKcal()}" onclick="elegirGymKcal(false)">Las cuenta mi pulsera</button>
+        <button aria-pressed="${gymSumaKcal()}" onclick="elegirGymKcal(true)">Sumalas a mi gasto</button>
       </div>
-      <div class="xs dim" style="margin-top:8px;">${gymSumaKcal() ? "Cada entrenamiento suma lo estimado a tu gasto de ese día." : "No se suman: tu pulsera ya las tiene en el gasto. El entrenamiento queda guardado con tu rutina, los kilos y el progreso."}</div>
+      <div class="xs dim" style="margin-top:8px;line-height:1.45">${gymSumaKcal() ? "Cada entrenamiento suma lo estimado a tu gasto de ese día." : "No se suman: tu pulsera ya las tiene. El entrenamiento queda guardado con tu rutina, los kilos y el progreso."}</div>
     </div>`;
 
-    h += `<div class="card">
-      <div class="title" style="margin-bottom:10px;">Proteína diaria</div>
-      <div class="grid2" style="margin-bottom:10px;"><div><label class="label">Gramos por día</label><input type="number" value="${esc(goal.proteinTarget || calcProteinTarget(pesoActual()))}" onchange="updateGoalField('proteinTarget', this.value, true)"></div></div>
-      <div class="xs dim" style="margin-bottom:12px;">Por defecto, 1,8 g por kg de tu peso actual. Lo podés pisar con tu propio número.</div>
-      <button class="btn-secondary" onclick="recalcProteinTarget()">Recalcular (1,8 g/kg)</button>
+    h += correccionesHTML();
+
+    h += `<div class="p-tarjeta">
+      ${tit("sun", "Pantalla")}
+      <div class="p-segmento" role="group" aria-label="Tema" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">${[["auto", "Según la hora"], ["claro", "Claro"], ["oscuro", "Oscuro"]].map(([k, t]) => `<button aria-pressed="${(goal.tema || "auto") === k}" onclick="elegirTema('${k}')">${t}</button>`).join("")}</div>
+      <div class="xs dim" style="margin-top:8px;">Según la hora: claro de 7 a 20 y oscuro de noche.</div>
+      <button class="btn-secondary" style="width:100%;margin-top:12px;display:flex;align-items:center;justify-content:center;gap:8px" onclick="setTab('hoy');abrirEditarInicio()">${icon("pencil", "var(--text)", 16)}Editar tu inicio</button>
     </div>`;
 
-    h += `<div class="card">
-      <div class="title" style="margin-bottom:8px;">Copia de seguridad</div>
-      <div class="xs dim" style="margin-bottom:12px;">Además de la nube, podés bajarte un archivo con todo y guardarlo donde quieras.</div>
-      <div class="row gap10" style="flex-wrap:wrap;">
-        <button class="btn-secondary" onclick="exportBackup()">Descargar respaldo</button>
-        <button class="btn-secondary" onclick="triggerImport()">Restaurar respaldo</button>
-        <input id="backup-file-input" type="file" accept="application/json" style="display:none" onchange="handleImportFile(this)">
-      </div>
-      ${importMsg ? `<div class="small" style="color:var(--sage);margin-top:10px;">${esc(importMsg)}</div>` : ""}
-    </div>`;
+    h += nubeHTML();
 
-    h += `<div class="card">
-      <div class="title" style="margin-bottom:8px;color:var(--rust);">Zona de peligro</div>
-      <div class="xs dim" style="margin-bottom:12px;">Borra todas tus comidas, pesajes, racha y objetivo, y te lleva de nuevo a la bienvenida. No se puede deshacer.</div>
+    h += `<div class="p-tarjeta">
+      <div class="p-cab"><span class="p-cab-titulo" style="color:var(--rojoTexto)">${icon("trash", "var(--rojoTexto)", 20, 2.2)}Zona peligrosa</span></div>
+      <div class="xs dim" style="margin:8px 0 12px;line-height:1.45">Borra tus comidas, pesajes, racha y objetivo, y vuelve a la bienvenida. No se puede deshacer.</div>
       ${showResetConfirm
-        ? `<div style="background:var(--surfaceRaised);border:1px solid var(--rust);border-radius:10px;padding:14px;">
-            <div style="font-weight:700;margin-bottom:6px;">¿Seguro que querés borrar todo?</div>
-            ${nube.codigo ? `<div class="xs dim" style="margin-bottom:12px;line-height:1.45;">La copia en la nube no se borra: queda con el código <b style="color:var(--text);">${esc(nube.codigo)}</b>. Si te arrepentís, anotalo y recuperala desde acá.</div>` : ""}
+        ? `<div class="p-explica" style="margin-top:0;box-shadow:inset 0 0 0 2px var(--rojo)">
+            <div style="font-weight:800;margin-bottom:6px;">¿Seguro que querés borrar todo?</div>
+            ${nube.codigo ? `<div class="xs dim" style="margin-bottom:12px;line-height:1.45;">La copia en la nube no se borra: queda con el código <b style="color:var(--text);">${esc(nube.codigo)}</b>. Si te arrepentís, la recuperás desde acá.</div>` : ""}
             <div class="row gap10">
-              <button class="btn-secondary" style="border-color:var(--rust);color:var(--rust);flex:1;" onclick="confirmResetAllData()">Sí, borrar todo</button>
+              <button class="btn-danger" style="flex:1;" onclick="confirmResetAllData()">Sí, borrar todo</button>
               <button class="btn-secondary" style="flex:1;" onclick="cancelResetConfirm()">Cancelar</button>
             </div>
           </div>`
-        : `<button class="btn-secondary" style="border-color:var(--rust);color:var(--rust);" onclick="openResetConfirm()">Borrar todo y empezar de cero</button>`}
+        : `<button class="btn-danger" onclick="openResetConfirm()">Borrar todo y empezar de cero</button>`}
     </div>`;
 
-    // La cadena de versión vive acá, no en la pantalla principal: es una nota
-    // de desarrollo, no información para el usuario.
-    h += `<div class="xs dim" style="text-align:center;padding:8px 0 4px;">${APP_VERSION}</div>`;
-
+    h += `<div class="pie">${esc(APP_VERSION)}</div>`;
     return h + `</div>`;
   }
 
@@ -2606,7 +2606,7 @@ function todayISO() {
     const e = { fecha, info, gasto, meta, numero, consumido, cheat, radio, faltan, mas: false, alivio: "", nota: "", colorEtiqueta: "" };
     if (cheat) {
       Object.assign(e, { est: { tipo: "cheat" }, etiqueta: "Día cheat", num: kcal(consumido), unidad: "kcal comidas",
-        linea: "Hoy no hay límite. No corta tu racha y cuenta para el total.",
+        linea: "Hoy comé tranquilo: lo que te pases se reparte en los próximos días.",
         aria: `Día cheat: comiste ${kcal(consumido)} kcal` });
     } else if (consumido <= numero) {
       const etiqueta = faltan.length === 1 ? `Para ${conArticulo(faltan[0])} te quedan`
@@ -2740,22 +2740,16 @@ function todayISO() {
     const abiertas = { ...(g.abiertas || {}) };
     if (!(g.v >= 3)) CERRADAS_DE_ENTRADA.forEach((id) => { abiertas[id] = false; });
     delete abiertas.numero;
-    const arranque = { ...(g.arranque || {}) };
-    delete arranque.numero;
-    return { orden, ocultas, arranque, abiertas };
+    return { orden, ocultas, abiertas };
   }
-  // abierta | cerrada (fijas: así arranca siempre) o recordar (como la dejaste).
-  function arranqueDe(cfg, id) { return cfg.arranque[id] || (id === "numero" ? "abierta" : "recordar"); }
-  function esFija(id) { const a = arranqueDe(configInicio(), id); return a === "abierta" || a === "cerrada"; }
+  // v27: cada parte recuerda cómo la dejaste. El viejo "Al entrar, que esté
+  // abierta / cerrada" (goal.inicio.arranque) se ignora.
   let abiertasSesion = null;
   function estaAbierta(id) {
     if (!abiertasSesion) {
       const cfg = configInicio();
       abiertasSesion = {};
-      SECCIONES.forEach((s) => {
-        const a = arranqueDe(cfg, s.id);
-        abiertasSesion[s.id] = a === "abierta" ? true : a === "cerrada" ? false : cfg.abiertas[s.id] !== false;
-      });
+      SECCIONES.forEach((s) => { abiertasSesion[s.id] = cfg.abiertas[s.id] !== false; });
     }
     return id === "numero" || abiertasSesion[id] !== false;
   }
@@ -2768,16 +2762,15 @@ function todayISO() {
   window.plegar = function (id) {
     const abierta = !estaAbierta(id);
     abiertasSesion = { ...abiertasSesion, [id]: abierta };
-    const cfg = configInicio();
-    if (arranqueDe(cfg, id) === "recordar") guardarInicio({ abiertas: { ...cfg.abiertas, [id]: abierta } });
+    guardarInicio({ abiertas: { ...configInicio().abiertas, [id]: abierta } });
     render();
   };
-  // La flechita de cada parte; si la parte quedó fija, al lado va un alfiler.
-  function flechita(id, abierta, fija, nombre) {
-    return `<span style="display:inline-flex;align-items:center;flex-shrink:0">${fija ? `<span role="img" aria-label="Fija ${abierta ? "abierta" : "cerrada"}" style="display:inline-flex">${icon("pin", "var(--textDim)", 14, 2)}</span>` : ""}<button class="p-flecha" aria-expanded="${abierta}" aria-label="${abierta ? "Cerrar" : "Abrir"} ${esc(nombre)}" onclick="plegar('${id}')">${icon("abajo", "var(--text)", 20, 2.2)}</button></span>`;
+  // La flechita de cada parte.
+  function flechita(id, abierta, nombre) {
+    return `<button class="p-flecha" aria-expanded="${abierta}" aria-label="${abierta ? "Cerrar" : "Abrir"} ${esc(nombre)}" onclick="plegar('${id}')">${icon("abajo", "var(--text)", 20, 2.2)}</button>`;
   }
   function cabecera(id, iconoN, titulo, resumen, abierta) {
-    return `<div class="p-cab"><span class="p-cab-titulo">${icon(iconoN, "var(--acento)", 20, 2.2)}${titulo}</span><span class="p-cab-resumen">${resumen || ""}</span>${flechita(id, abierta, esFija(id), titulo)}</div>`;
+    return `<div class="p-cab"><span class="p-cab-titulo">${icon(iconoN, "var(--acento)", 20, 2.2)}${titulo}</span><span class="p-cab-resumen">${resumen || ""}</span>${flechita(id, abierta, titulo)}</div>`;
   }
 
   // ---------- macros: el mismo idioma que el anillo ----------
@@ -2922,7 +2915,7 @@ function todayISO() {
     if (abierta) {
       const quedan = Math.max(0, e.numero - e.consumido);
       const sumaPesos = faltan.reduce((s, m) => s + (PESO_MOMENTO[m] || 0.25), 0) || 1;
-      const textoPendiente = (m) => e.cheat ? "Hoy no hay límite"
+      const textoPendiente = (m) => e.cheat ? "Comé tranquilo"
         : quedan <= 0 ? "Ya llegaste a tu número: algo liviano"
         : faltan.length === 1 ? `Te quedan ${kcal(quedan)} kcal`
         : `Unas ${kcal(Math.round((quedan * (PESO_MOMENTO[m] || 0.25)) / sumaPesos / 10) * 10)} kcal`;
@@ -3110,9 +3103,6 @@ function todayISO() {
           <div class="p-dia">${esc(dia.charAt(0).toUpperCase() + dia.slice(1))}</div>
           <div class="p-sub">${c.daysLeft > 0 ? `${c.daysLeft} día${c.daysLeft !== 1 ? "s" : ""} para tu meta` : goal.goalDate ? "Tu fecha objetivo ya pasó" : esc(ahora.toLocaleDateString("es-AR", { month: "long", year: "numeric" }))}</div>
         </div>
-        <div style="display:flex;align-items:center;gap:2px">
-          <button class="icon-btn" onclick="setTab('ajustes')" aria-label="Ajustes">${icon("sliders", "var(--text)", 22)}</button>
-        </div>
       </div>`;
 
     // Reparación para quien ya tiene un gasto base imposible guardado de antes
@@ -3129,7 +3119,7 @@ function todayISO() {
       if (cfg.ocultas.includes(id)) return;
       const ab = estaAbierta(id);
       if (id === "numero") h += heroeHTML(c, e);
-      else if (id === "gasto") h += ab ? tarjetaGastoHTML(c, c.todayStr, { flecha: flechita("gasto", true, esFija("gasto"), "tu gasto") })
+      else if (id === "gasto") h += ab ? tarjetaGastoHTML(c, c.todayStr, { flecha: flechita("gasto", true, "tu gasto") })
         : `<div class="p-tarjeta">${cabecera("gasto", "llama", "Tu gasto de hoy", `<b style="font-size:16px;color:var(--text)">${kcal(e.info.total)}</b> kcal`, false)}</div>`;
       else if (id === "macros") h += macrosHTML(c, ab);
       else if (id === "comidas") h += comidasHTML(c, e, ab);
@@ -3149,14 +3139,6 @@ function todayISO() {
     const cfg = configInicio();
     const ocultas = cfg.ocultas.includes(id) ? cfg.ocultas.filter((x) => x !== id) : cfg.ocultas.concat(id);
     guardarInicio({ ocultas });
-    render();
-  };
-  window.arranqueSeccion = function (id, modo) {
-    if (["abierta", "cerrada", "recordar"].indexOf(modo) === -1) return;
-    const cfg = configInicio();
-    guardarInicio({ arranque: { ...cfg.arranque, [id]: modo } });
-    estaAbierta(id);
-    if (modo !== "recordar") abiertasSesion = { ...abiertasSesion, [id]: modo === "abierta" };
     render();
   };
   function guardarOrden(orden) { guardarInicio({ orden }); }
@@ -3212,17 +3194,13 @@ function todayISO() {
     const filas = cfg.orden.map((id) => {
       const s = SECCIONES.find((x) => x.id === id);
       const visible = !cfg.ocultas.includes(id);
-      const arr = arranqueDe(cfg, id);
       const interruptor = id === "numero"
         ? `<span class="xs dim" style="font-weight:600;padding-right:6px">Siempre se ve</span>`
         : `<button class="p-interruptor" role="switch" aria-checked="${visible}" aria-label="Mostrar ${esc(s.nombre)} en Hoy" onclick="mostrarSeccion('${id}')"><span><i></i></span></button>`;
       const pie = id === "numero" ? ""
         : !visible
         ? `<div class="small dim" style="line-height:1.4;padding:0 6px 2px 12px">${id === "semana" ? "Oculta. La ves en Progreso; prendela para tenerla también acá." : id === "objetivo" ? "Oculto. Lo ves en Progreso; prendelo para tenerlo también acá." : "Oculta en Hoy."}</div>`
-        : `<div style="display:flex;flex-direction:column;gap:6px;padding-left:12px"><span class="xs dim" style="font-weight:700">Al entrar, que esté</span>
-            <div class="p-segmento" role="radiogroup" aria-label="Cómo arranca ${esc(s.nombre)}" style="grid-template-columns:repeat(3,minmax(0,1fr));background:var(--surface)">
-              ${[["abierta", "Abierta"], ["cerrada", "Cerrada"], ["recordar", "Como la dejé"]].map(([k, t]) => `<button role="radio" aria-checked="${arr === k}" onclick="arranqueSeccion('${id}', '${k}')">${arr === k && k !== "recordar" ? icon("pin", "var(--text)", 12, 2.2) : ""}${t}</button>`).join("")}
-            </div></div>`;
+        : "";
       return `<div class="p-fila-inicio" data-id="${id}" style="${visible ? "" : "opacity:.65"}">
           <div style="display:flex;align-items:center;gap:6px">
             <button class="p-grip" data-grip aria-label="Mover ${esc(s.nombre)}: flechas arriba y abajo" onkeydown="if(event.key==='ArrowUp'){event.preventDefault();moverSeccion('${id}',-1)}else if(event.key==='ArrowDown'){event.preventDefault();moverSeccion('${id}',1)}">${icon("grip", "var(--textDim)", 20)}</button>
@@ -3238,7 +3216,7 @@ function todayISO() {
         <div style="font-size:22px;font-weight:800;letter-spacing:-.3px">Tu inicio</div>
         <button class="btn-primary" onclick="cerrarEditarInicio()">Listo</button>
       </div>
-      <p class="small dim" style="margin:0 0 12px;line-height:1.45;font-size:14px">Arrastrá desde los puntitos para cambiar el orden. En cada parte elegí cómo querés encontrarla al entrar: fija abierta, fija cerrada, o como la dejaste la última vez.</p>
+      <p class="small dim" style="margin:0 0 12px;line-height:1.45;font-size:14px">Arrastrá para ordenar, apagá lo que no uses.</p>
       <div id="lista-inicio" style="display:flex;flex-direction:column;gap:8px">${filas}</div>
       <div style="text-align:center;margin-top:10px"><button class="p-subrayado" onclick="resetInicio()">Volver a como venía</button></div>
     </div>`;
@@ -3289,12 +3267,12 @@ function todayISO() {
     if (confirmDeleteMealId === m.id) return h + `<div class="p-explica">${confirmarBorrarHTML(m)}</div></div>`;
     h += `<div style="display:flex;align-items:center;gap:16px;margin-top:14px">
         <div style="position:relative;width:104px;height:104px;flex-shrink:0">
-          <svg role="img" aria-label="Esta comida es el ${Math.round(share * 100)} % de tu número" width="104" height="104" viewBox="0 0 104 104" style="overflow:visible">${anilloSVG({ size: 104, r: 42, grosor: 12, est: { tipo: "bien", pct: Math.min(1, share) } })}</svg>
+          <svg role="img" aria-label="Esta comida es el ${Math.round(share * 100)} % de tu número ${m.date === c.todayStr ? "de hoy" : "de ese día"}" width="104" height="104" viewBox="0 0 104 104" style="overflow:visible">${anilloSVG({ size: 104, r: 42, grosor: 12, est: { tipo: "bien", pct: Math.min(1, share) } })}</svg>
           <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800">${Math.round(share * 100)} %</div>
         </div>
         <div style="min-width:0">
           <div><span style="font-size:44px;font-weight:800;letter-spacing:-1.5px;line-height:1">${kcal(m.consumed)}</span> <span style="font-size:15px;font-weight:700">kcal</span></div>
-          <div class="small dim" style="margin-top:4px">El ${Math.round(share * 100)} % de tu número ${m.date === c.todayStr ? "de hoy" : "de ese día"}</div>
+          <div class="small dim" style="margin-top:4px">de tu número ${m.date === c.todayStr ? "de hoy" : "de ese día"} (${kcal(numero)})</div>
           ${m.score != null ? `<div style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:999px;background:var(--surfaceRaised);font-size:13px;font-weight:600"><b style="color:var(--acento)">${m.score}/10</b> ${esc(m.comment || "")}</div>` : ""}
         </div>
       </div>`;
@@ -3321,7 +3299,7 @@ function todayISO() {
         <button class="btn-secondary" style="width:100%;margin-top:12px" onclick="toggleVerTodosNutr()" aria-expanded="${verTodosNutr}">${verTodosNutr ? "Ocultar los nutrientes" : `Ver los ${N.NUTRIENTES.length} nutrientes`}</button>`;
       if (verTodosNutr) h += `<div>${N.seccionesPlanas(nutrientesDeComida(m), refsNutrientes())}<div class="xs dim" style="margin-top:12px;line-height:1.45">${esc(N.notaReferencias(goal.age, goal.gender === "female" ? "femenino" : "masculino"))}</div></div>`;
     } else {
-      h += `<div class="small dim" style="margin-top:14px">${m.sugerida ? "Vino de una sugerencia: tiene calorías y macros, sin detalle de vitaminas y minerales." : "Sin detalle de vitaminas y minerales: se cargó antes de la v15."}</div>`;
+      h += `<div class="small dim" style="margin-top:14px">${m.sugerida ? "Vino de una sugerencia: sin datos de vitaminas." : "Sin datos de vitaminas."}</div>`;
     }
     const fijo = esFijo(m);
     h += `<div class="row gap8" style="margin-top:16px">
@@ -3566,13 +3544,12 @@ function todayISO() {
       if (parsed.preguntas.length) {
         const alguna = parsed.preguntas.some((p, i) => respuestas[i] != null);
         h += `<div style="display:flex;flex-direction:column;gap:12px;background:var(--bg);border-radius:16px;padding:14px">
-          <div class="p-titulito">Para afinar el número</div>
+          <div class="p-titulito">${parsed.preguntas.length > 1 ? "Unas preguntas" : "Una pregunta"} (opcional)</div>
           ${parsed.preguntas.map((p, i) => `<div style="display:flex;flex-direction:column;gap:8px">
             <div style="font-weight:700;line-height:1.3">${esc(p.pregunta)}</div>
             <div role="group" aria-label="${esc(p.pregunta)}" style="display:flex;flex-wrap:wrap;gap:6px">${p.opciones.map((o, j) => `<button class="p-elegir" style="flex:1 1 auto" aria-pressed="${respuestas[i] === j}" onclick="elegirRespuesta(${i},${j})">${esc(o)}</button>`).join("")}</div>
           </div>`).join("")}
           <button class="btn-secondary" onclick="recalcular()" ${alguna && !analyzing ? "" : "disabled"}>${analyzing ? '<span class="spin">↻</span> Recalculando…' : "Recalcular con esto"}</button>
-          <div class="xs dim">Si no querés contestar, guardala así.</div>
         </div>`;
       } else if (parsed.aclarado) {
         h += `<div class="xs dim">Recalculado con tus respuestas.</div>`;
@@ -3584,7 +3561,7 @@ function todayISO() {
       h += momentosChips(fecha);
       h += `<div><label class="label" for="capture-date">Fecha</label><input id="capture-date" type="date" max="${todayISO()}" value="${fecha}" onchange="setCaptureDate(this.value)"></div>
       ${errorMsg ? `<div class="small" style="color:var(--rojoTexto)">${esc(errorMsg)}</div>` : ""}
-      <div class="xs dim">Se suma como una comida más de ese día. Si algún número está mal, guardalo igual y corregilo después.</div>
+      <div class="xs dim">Se suma como una comida más de ese día.</div>
       <div class="row gap10">
         <button class="btn-secondary" style="width:52px;padding:0;flex-shrink:0;display:flex;align-items:center;justify-content:center" onclick="discardParsed()" aria-label="Descartar">${icon("close", "var(--textDim)", 19)}</button>
         <button class="btn-primary big-btn" style="flex:1" onclick="confirmSave()">Guardar comida</button>
@@ -4547,13 +4524,13 @@ function todayISO() {
   function screenNutrientes(c) {
     const a = analisisNutrientes(c);
     let h = `<div class="p-pantalla">
-      <div class="p-cabeza"><div class="p-titulo">Tus nutrientes</div><button class="icon-btn" onclick="setTab('ajustes')" aria-label="Ajustes">${icon("sliders", "var(--text)", 22)}</button></div>
+      ${cabezaVolver("Tus nutrientes", "progreso", "Progreso")}
       <div class="p-segmento" role="group" aria-label="Período" style="grid-template-columns:repeat(3,minmax(0,1fr))">
         ${[[7, "7 días"], [30, "30 días"], [0, "Todo"]].map(([p, t]) => `<button aria-pressed="${periodoNutr === p}" onclick="elegirPeriodoNutr(${p})">${t}</button>`).join("")}
       </div>`;
     if (!a) {
       h += `<div class="p-tarjeta" style="text-align:center;padding:28px 18px"><div style="font-weight:800;font-size:17px">Todavía no hay días completos</div><div class="small dim" style="margin-top:6px;line-height:1.45">Cuando cargues comidas un par de días, acá vas a ver qué te falta y qué te sobra. Lo de hoy lo ves en Hoy.</div></div>`;
-      return h + planHTML(c) + pieVersion() + `</div>`;
+      return h + ideasHTML() + pieVersion() + `</div>`;
     }
     const nombres = (xs) => listaY(xs.slice(0, 3).map((x) => nombreCorto(x.d.k)));
     const frase = [a.faltan.length ? `Te ${a.faltan.length > 1 ? "faltan" : "falta"} ${nombres(a.faltan)}.` : "", a.sobran.length ? `Te ${a.sobran.length > 1 ? "sobran" : "sobra"} ${nombres(a.sobran)}.` : ""].filter(Boolean).join(" ") || "Vas bien en todo. Seguí así.";
@@ -4613,7 +4590,15 @@ function todayISO() {
     h += a.sinDatos
       ? `<p class="xs dim" style="margin:0;line-height:1.5">Promedio de ${a.dias} día${a.dias !== 1 ? "s" : ""} cargado${a.dias !== 1 ? "s" : ""}.</p>`
       : `<p class="xs dim" style="margin:0;line-height:1.5">Contra lo recomendado para tu edad y sexo. Vitaminas y minerales: promedio de ${a.diasConDatos} día${a.diasConDatos !== 1 ? "s" : ""} con datos${a.sinDetalle ? ` (${a.sinDetalle} de tus ${a.total} comidas no los traen)` : ""}. ${esc(N.notaReferencias(goal.age, goal.gender === "female" ? "femenino" : "masculino"))}</p>`;
-    return h + planHTML(c) + pieVersion() + `</div>`;
+    return h + ideasHTML() + pieVersion() + `</div>`;
+  }
+  // Las ideas de qué comer (v27): fuera del camino diario, al pie de Nutrientes.
+  function ideasHTML() {
+    return `<div class="p-tarjeta">
+        <div class="p-cab"><span class="p-cab-titulo">${icon("cubiertos", "var(--acento)", 20, 2.2)}¿Qué como hoy?</span></div>
+        <div class="small dim" style="margin-top:6px;line-height:1.45">Ideas para lo que te queda del día, con tu número y tus macros.</div>
+        <button class="btn-secondary" style="width:100%;margin-top:12px" onclick="abrirIdeas()">Pedir ideas</button>
+      </div>`;
   }
   // Tu plan (lo que antes estaba en Dieta): el tipo de dieta reparte tu número
   // en proteínas, carbos y grasas, y tus comidas dicen qué te falta en el día.
@@ -4625,7 +4610,7 @@ function todayISO() {
         <div class="col gap8" style="margin-top:12px">
           ${DIETAS.map((x) => `<button class="p-dieta" aria-pressed="${x.k === d.k}" onclick="elegirDieta('${x.k}')"><i></i><span style="flex:1;min-width:0"><span style="display:block;font-size:15px;font-weight:700">${x.nombre}</span><span class="xs dim">${x.detalle}</span></span><span class="xs" style="white-space:nowrap;color:${x.k === d.k ? "var(--acento)" : "var(--textDim)"};font-weight:700">C ${Math.round(x.carbos * 100)}, G ${Math.round((1 - x.carbos) * 100)}</span></button>`).join("")}
         </div>
-        <div class="xs dim" style="margin-top:10px;line-height:1.45">La proteína es tu meta de Ajustes (${c.proteinTarget} g). La dieta reparte el resto de tu número entre carbohidratos (C) y grasas (G).</div>
+        <div class="xs dim" style="margin-top:10px;line-height:1.45">La proteína es la de Tu objetivo (${c.proteinTarget} g). La dieta reparte el resto de tu número entre carbohidratos (C) y grasas (G).</div>
         <div class="divider"></div>
         <div style="font-size:15px;font-weight:700">Tus comidas</div>
         <div class="row gap8" style="flex-wrap:wrap;margin-top:10px">
@@ -4645,7 +4630,7 @@ function todayISO() {
     const bajado = c.kgLost; // el mismo número que Tu meta
     const kg = Math.abs(w.deficit) / KCAL_PER_KG;
     let h = `<div class="p-pantalla">
-      <div class="p-cabeza"><div class="p-titulo">Progreso</div><button class="icon-btn" onclick="setTab('ajustes')" aria-label="Ajustes">${icon("sliders", "var(--text)", 22)}</button></div>
+      <div class="p-cabeza"><div class="p-titulo">Progreso</div></div>
       <div class="p-heroe sube" style="padding:18px;display:flex;flex-direction:column;gap:12px">
         <div class="row" style="justify-content:space-between;align-items:baseline"><div style="font-size:18px;font-weight:800">Tu semana</div><div class="small dim" style="font-weight:600">${esc(formatDate(s.dias[0].fecha))} a hoy</div></div>
         ${w.palabra ? `<div class="row gap8" style="align-items:center">${puntoEstado(w.est.tipo)}<span style="font-size:15px"><b>${w.palabra}:</b> ${w.frase}</span></div>` : `<div class="small dim">${w.frase}</div>`}
@@ -4657,38 +4642,12 @@ function todayISO() {
             <div style="font-size:15px;font-weight:700;margin-top:2px">kg, aprox.</div>` : `<div style="font-size:15px;font-weight:700;color:var(--textDim);text-align:center">Sin días<br>completos</div>`}
           </div>
         </div>
-        ${w.hechos.length ? `<div style="font-size:14px;text-align:center">${w.deficit >= 0 ? `Déficit de <b>${kcal(w.deficit)}</b> de ${kcal(w.plan)} planeadas` : `Superávit de <b>${kcal(-w.deficit)}</b> kcal`}</div>
+        ${w.hechos.length ? `<div style="font-size:14px;text-align:center">${w.deficit >= 0 ? `<b>${kcal(w.deficit)}</b> kcal de déficit (el plan era ${kcal(w.plan)})` : `Superávit de <b>${kcal(-w.deficit)}</b> kcal`}</div>
         <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
           ${[["bien", w.cuenta.meta, "bien"], ["casi", w.cuenta.deficit, "casi"], ["de más", w.cuenta.superavit, "demas"], ["cheat", w.cuenta.cheat, "cheat"]].filter((x) => x[1] > 0).map(([t, n, tipo]) => `<span style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px 6px 10px;border-radius:999px;background:var(--track);font-size:13px;font-weight:700">${puntoEstado(tipo)}${n} ${t}</span>`).join("")}
         </div>` : ""}
       </div>`;
-    // Día por día: tocar uno muestra sus números y deja corregir su gasto.
-    let detalle = `<div class="small dim">Tocá un día para ver sus números.</div>`;
-    if (semanaSel != null && s.dias[semanaSel]) {
-      const x = s.dias[semanaSel];
-      const nombre = x.esHoy ? "Hoy" : formatDate(x.fecha);
-      // Un día vacío no puede quedar en un aviso sin salida: se carga desde acá.
-      if (!x.d) detalle = `<div class="small"><b>${esc(nombre)}:</b> ${x.esHoy ? "todavía no cargaste nada." : "no cargaste nada ese día."}</div>
-        <button class="btn-primary" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px" onclick="openCapture('${x.fecha}')">${icon("plus", "var(--acentoInk)", 18, 2.6)}${x.esHoy ? "Cargar ahora" : "Cargar ese día"}</button>`;
-      else {
-        const info = gastoInfo(x.fecha);
-        const partes = [];
-        info.items.forEach((it) => partes.push(`${it.nombre.toLowerCase()} ${kcal(it.kcal)}`));
-        if (info.suelto > 0) partes.push(`ejercicio ${kcal(info.suelto)}`);
-        if (Math.round(info.ajuste) !== 0) partes.push(`${info.deApp ? "según tu app" : "a mano"} ${info.ajuste > 0 ? "+" : "−"}${kcal(Math.abs(info.ajuste))}`);
-        const palabra = { meta: ["Bien", "var(--bienTexto)"], deficit: ["Casi", "var(--ojoTexto)"], superavit: ["De más", "var(--rojoTexto)"], cheat: ["Día cheat", "var(--cheat)"], hoy: ["En curso", "var(--textDim)"] }[x.estado] || ["", "var(--textDim)"];
-        const balance = x.gasto - x.consumido;
-        detalle = `<div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:15px">${esc(nombre)}</b><span style="font-size:13px;font-weight:700;color:${palabra[1]}">${palabra[0]}</span></div>
-          <div style="font-size:14px;line-height:1.45">Comiste ${kcal(x.consumido)} de ${kcal(x.limite)}. Gastaste ${kcal(x.gasto)}${partes.length ? `: tu base y ${partes.join(", ")}` : ", solo tu base"}. ${balance >= 0 ? `Déficit de ${kcal(balance)}.` : `Superávit de ${kcal(-balance)}.`}</div>
-          <button class="p-subrayado" style="display:flex;align-items:center;gap:6px;text-decoration:none;font-weight:700" onclick="abrirGasto('${x.fecha}')">${icon("llama", "var(--acento)", 16, 2.2)}Corregir el gasto de ese día${icon("chevR", "var(--text)", 14)}</button>
-          <button class="p-subrayado" style="display:flex;align-items:center;gap:6px;text-decoration:none;font-weight:700" onclick="openCapture('${x.fecha}')">${icon("plus", "var(--acento)", 16, 2.4)}${x.esHoy ? "Sumar algo a hoy" : "Sumar algo a ese día"}${icon("chevR", "var(--text)", 14)}</button>`;
-      }
-    }
-    h += `<div class="p-tarjeta" style="display:flex;flex-direction:column;gap:10px">
-        <div class="row" style="justify-content:space-between;align-items:baseline"><div style="font-size:16px;font-weight:800">Día por día</div><div class="xs dim">Tocá uno para verlo</div></div>
-        ${miniDiasHTML(s, true)}
-        <div class="p-cuadro" style="display:flex;flex-direction:column;gap:4px;padding:12px 14px">${detalle}</div>
-      </div>`;
+    // v27: sin "Día por día": Historial ya muestra cada día y deja cargar los vacíos.
     if (w.hechos.length) {
       h += `<div class="grid3" style="gap:8px">
         ${[["Comiste", kcal(w.comido / w.hechos.length), "kcal por día"], ["Gastaste", kcal(w.gasto / w.hechos.length), "kcal por día"], ["Proteína", Math.round(s.proteina) + " g", `de ${c.proteinTarget} por día`]].map(([a2, b, d2]) => `<div class="p-tarjeta" style="padding:12px">
@@ -4755,7 +4714,23 @@ function todayISO() {
       </div>`;
     }
     h += gymProgresoHTML();
+    h += nutrientesAccesoHTML(c);
     return h + pieVersion() + `</div>`;
+  }
+  // Nutrientes ya no es pestaña: se abre desde acá.
+  function nutrientesAccesoHTML(c) {
+    const a = analisisNutrientes(c);
+    const linea = !a ? "Proteína, carbos, grasas y vitaminas de lo que cargás."
+      : a.sinDatos ? "Proteína, carbos y grasas por día. Vitaminas: todavía sin datos."
+      : a.faltan.length ? `Te ${a.faltan.length > 1 ? "faltan" : "falta"} ${listaY(a.faltan.slice(0, 2).map((x) => nombreCorto(x.d.k)))}.`
+      : "Vas bien en vitaminas y minerales.";
+    return `<button class="p-tarjeta" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;color:var(--text)" onclick="setTab('nutrientes')">
+        <span style="flex:1;min-width:0">
+          <span class="p-cab-titulo">${icon("manzana", "var(--acento)", 20, 2.2)}Nutrientes</span>
+          <span class="small dim" style="display:block;margin-top:4px;line-height:1.4">${esc(linea)}</span>
+        </span>
+        ${icon("chevR", "var(--textDim)", 20, 2.2)}
+      </button>`;
   }
 
   // Escape cierra la hoja que esté arriba.

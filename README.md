@@ -10,6 +10,38 @@
 - `netlify.toml` — configuración de Netlify.
 - `manifest.json` + `icons/` — para que al agregarla a la pantalla de inicio tenga ícono y nombre propios.
 
+## Novedades de la v27 (app de déficit)
+
+Una versión para que la app sea más simple y que los números cierren.
+
+**Hoy**
+- **Anillo doble.** El de adentro es hoy, como siempre: cuánto te queda para comer. El de afuera es la semana: el déficit que llevás contra lo planeado. Si un día te pasaste, ves cómo la semana lo compensa ("Ayer te pasaste 300, pero en la semana vas bien"). Nunca se pone rojo.
+- **Lo de todos los días, arriba.** Primero el anillo, después Tus comidas y Macros. "Tu gasto de hoy" y "Tu meta" arrancan cerradas, como una fila.
+- **Tu gasto de hoy** dice de dónde sale el número (tu pulsera, o tu base más el ejercicio). La barra y los −/+ quedan en "Ajustar a mano".
+- **Sale "Cerrar el día"** y el cartel de días sin registrar. Los días pasados cuentan solos.
+- Salen la hora del encabezado, el alfiler y la flechita del anillo, y "Día cheat" del pie de las comidas (sigue en "¿De dónde sale?" y en Historial).
+
+**Números confiables**
+- **Un solo "cuánto bajé".** Con dos pesajes o más sale de tu balanza (comparando contra el promedio de los últimos, para que el agua no lo haga saltar); sin pesajes, es un estimado. Es el mismo número en Hoy, en Progreso y en los festejos.
+- **La fecha objetivo ya no rompe nada.** El déficit diario tiene un tope de 1.000 kcal, así que tu número nunca queda en 1 kcal. Si la fecha ya pasó, te lo dice y te deja elegir otra.
+- **El ajuste sugerido no entra más en bucle.** Necesita 14 días cargados, y "Ahora no" se recuerda.
+- **Nutrientes no inventa carencias.** Si casi ninguna comida trae vitaminas, dice "Todavía no hay datos de vitaminas" en vez de "te faltan 24".
+
+**Gimnasio y ejercicio**
+- **Las calorías del gimnasio las cuenta tu pulsera.** El entrenamiento queda guardado (rutina, kilos y progreso) pero no suma al gasto. Si querés que sume, se cambia en Ajustes → Gimnasio.
+- La duración se corta en la última serie que tildaste (tope 2 h 30), así olvidarte de "Terminar" no inventa horas.
+- Si terminás sin tildar, el botón grande guarda las series como hechas. Quitar un ejercicio pide confirmación.
+- "Gimnasio" sale de la grilla de Ejercicio, y "Lo de siempre" respeta el número de tu reloj.
+- Lo que dictás en Comida ya no toca el gasto del día.
+
+**Barra de abajo, Ajustes y Progreso**
+- **La barra ahora es Hoy · Historial · + · Progreso · Ajustes.** Nutrientes se abre desde Progreso, con su flecha para volver. Las ideas de qué comer están al pie de Nutrientes.
+- **Ajustes, nuevo y ordenado:** Tu objetivo (peso inicial, meta, fecha, gasto base y proteína), Tu plan (tipo de dieta y tus comidas, que antes estaban en Nutrientes), Gimnasio, Lo que la IA aprendió de vos, Pantalla, Nube y respaldo, y Zona peligrosa. "Peso actual" pasa a llamarse "Peso inicial". Sale "Umbral de superávit" (queda fijo en 300).
+- **Progreso, más corto:** Tu semana, Tu meta, Tu peso (con el ajuste sugerido al lado), Gimnasio y el acceso a Nutrientes. Sale "Día por día": Historial ya muestra cada día y deja cargar los vacíos.
+- **Historial:** hoy dice "En curso · te quedan N" en vez de pintarse de verde, el día abierto tiene un solo "+ Agregar", y "Borrar todo el día" pregunta antes.
+- **Editar tu inicio:** arrastrá para ordenar y apagá lo que no uses. Cada tarjeta recuerda si la dejaste abierta o cerrada.
+- Textos más claros: "2.970 kcal de déficit (el plan era 2.229)", "Hoy comé tranquilo: lo que te pases se reparte en los próximos días", "Sin datos de vitaminas", "Una pregunta (opcional)" y "Volver al recomendado".
+
 ## Novedades de la v26 (app de déficit)
 
 - **Historial muestra los días que no cargaste.** Aparecen en gris, en su lugar de la lista, con un botón "Cargar" que abre la carga con esa fecha. Van los del último mes, desde tu primer registro.
