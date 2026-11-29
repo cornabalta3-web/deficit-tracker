@@ -364,7 +364,7 @@
 
   const N = window.Nutrientes;
   const KCAL_PER_KG = 7700;
-  const APP_VERSION = "v26-html · Historial muestra los días que no cargaste";
+  const APP_VERSION = "v27-html · Números confiables";
   const DEFAULT_GOAL = { currentWeight: null, goalWeight: null, goalDate: "", maintenance: 2200, height: null, age: null, gender: "male", onboarded: false, surplusAlertThreshold: 300, theme: "dark", tema: "auto", inicio: null, ejercicios: [], proteinTarget: null, dieta: "equilibrada", comidas: ["Desayuno", "Almuerzo", "Merienda", "Cena"] };
 
   let meals = [];
@@ -382,9 +382,9 @@
   let dictationDraft = "";
   let gramosDraft = "";            // peso opcional de la porción, si la pesaste
   let respuestas = {};             // índice de pregunta de la IA → opción elegida
-  let calibrationDismissed = null; // gasto base sugerido que ya postergaste
   let onboardError = "";           // errores de validación en la bienvenida
   let ajustesMsg = null;           // {tipo: "error"|"ok", texto} al recalcular
+  let objetivoMsg = null;          // error de la tarjeta Objetivo de Ajustes (fecha vacía o pasada)
   let expanded = true;
   let expandedDays = {};
   let showSettings = false;
@@ -613,7 +613,7 @@ function todayISO() {
     const r = N.referencias(goal.age, goal.gender === "female" ? "femenino" : "masculino");
     // La proteína de esta app es tu meta para cuidar músculo en déficit
     // (Ajustes), no el mínimo general de 46/56 g.
-    r.proteinas_g = goal.proteinTarget || calcProteinTarget(goal.currentWeight);
+    r.proteinas_g = goal.proteinTarget || calcProteinTarget(pesoActual());
     return r;
   }
   // Las comidas cargadas antes de v15 (y los días completados solos) no tienen
@@ -717,6 +717,7 @@ function todayISO() {
     const errores = [];
     if (!cw || !gw) errores.push("Completá tu peso actual y tu peso objetivo.");
     if (!goalDate) errores.push("Elegí una fecha objetivo.");
+    else if (!fechaObjetivoValida(goalDate)) errores.push("La fecha objetivo tiene que ser después de hoy.");
     errores.push.apply(errores, validarPersonales({ peso: cw, altura: h, edad: a }));
 
     if (errores.length === 0) {
@@ -775,8 +776,11 @@ function todayISO() {
     const t = document.getElementById("dictation-textarea");
     if (t) t.focus();
   };
+  // "Ahora no" queda guardado: antes vivía solo en memoria y la tarjeta volvía
+  // cada vez que abrías la app. Vuelve recién cuando el número cambia bastante.
   window.dismissCalibration = function (sugerido) {
-    calibrationDismissed = sugerido;
+    goal = { ...goal, calibracionPospuesta: Number(sugerido) || null };
+    persistGoal();
     render();
   };
   window.toggleParsedDetail = function () { showParsedDetail = !showParsedDetail; render(); };
@@ -810,19 +814,28 @@ function todayISO() {
     // La altura se normaliza acá también: si la escribís en metros desde
     // Ajustes, se guarda en centímetros igual que en la bienvenida.
     const v = field === "height" ? alturaACm(value) : isNumber ? toNumber(value) : value;
+    // v27: una fecha vacía (el "Borrar" del iPhone) o pasada rompía las cuentas
+    // ("NaN días", tu número en 1 kcal). No se guarda y se avisa.
+    if (field === "goalDate" && !fechaObjetivoValida(v)) {
+      objetivoMsg = v ? "Esa fecha ya pasó. Elegí una fecha después de hoy." : "Elegí una fecha objetivo: no puede quedar vacía.";
+      render();
+      return;
+    }
     goal = { ...goal, [field]: v };
     persistGoal();
+    if (objetivoMsg) { objetivoMsg = null; render(); }
     ajustesMsg = null;
   };
   window.recalcMaintenance = function () {
-    const datos = { peso: goal.currentWeight, altura: goal.height, edad: goal.age };
+    // Con tu peso de hoy (el último pesaje), no con el inicial.
+    const datos = { peso: pesoActual(), altura: goal.height, edad: goal.age };
     const errores = validarPersonales(datos);
     if (errores.length) {
       ajustesMsg = { tipo: "error", texto: errores.join(" ") };
       render();
       return;
     }
-    const nuevo = calcMaintenance({ weight: goal.currentWeight, height: goal.height, age: goal.age, gender: goal.gender });
+    const nuevo = calcMaintenance({ weight: pesoActual(), height: goal.height, age: goal.age, gender: goal.gender });
     if (!gastoPlausible(nuevo)) {
       ajustesMsg = { tipo: "error", texto: `Con esos datos el gasto base da ${nuevo} kcal/día, que no es posible. Revisá peso, altura y edad.` };
       render();
@@ -856,13 +869,13 @@ function todayISO() {
     render();
   };
   window.recalcProteinTarget = function () {
-    goal = { ...goal, proteinTarget: calcProteinTarget(goal.currentWeight) };
+    goal = { ...goal, proteinTarget: calcProteinTarget(pesoActual()) };
     persistGoal();
     render();
   };
   window.applyCalibration = function (suggested) {
     const value = Math.round(parseFloat(suggested) || 0);
-    goal = { ...goal, maintenance: Math.max(1200, value) };
+    goal = { ...goal, maintenance: Math.max(1200, value), calibracionPospuesta: null };
     persistGoal();
     render();
   };
@@ -1459,6 +1472,39 @@ function todayISO() {
     </svg>`;
   }
 
+  // ---------- fecha objetivo y "cuánto bajé" (v27) ----------
+  //
+  // Tope del déficit diario: si la fecha objetivo ya pasó o queda muy cerca, lo
+  // que falta no se pide todo junto. Antes, el día que vencía la fecha te pedía
+  // los kilos que faltaban en un solo día y tu número quedaba en 1 kcal.
+  const DEFICIT_DIARIO_MAX = 1000;
+  function fechaObjetivoValida(f) { return /^\d{4}-\d{2}-\d{2}$/.test(f || "") && f > todayISO(); }
+  // "Peso inicial" de Ajustes (antes "Peso actual"): con el que arrancaste. Tu
+  // peso de hoy sale de los pesajes, así corregir uno no cuenta dos veces lo bajado.
+  function pesoInicial(ws) {
+    const g = Number(goal.currentWeight);
+    return g > 0 ? g : ws.length ? ws[0].weight : 0;
+  }
+  // La balanza salta medio kilo por el agua: el peso de hoy es el promedio de
+  // tus últimos pesajes (hasta 3, de los 10 días antes del último).
+  function pesoPromedioReciente(ws) {
+    if (!ws.length) return null;
+    const ult = ws[ws.length - 1];
+    const rec = ws.filter((w) => dayDiff(w.date, ult.date) <= 10).slice(-3);
+    return rec.reduce((s, w) => s + w.weight, 0) / rec.length;
+  }
+  // Un solo número de kilos bajados para toda la app (Tu meta en Hoy y en
+  // Progreso, Tu peso, hitos y medallas). Con 2 pesajes o más manda la balanza;
+  // si no, se estima con el déficit acumulado (7.700 kcal = 1 kg).
+  function kilosBajados(ws, totalDeficit) {
+    const inicio = pesoInicial(ws);
+    const totalKg = Math.max(0, inicio - (Number(goal.goalWeight) || 0));
+    const balanza = ws.length >= 2 && inicio > 0;
+    const kg = balanza ? inicio - pesoPromedioReciente(ws) : totalDeficit / KCAL_PER_KG;
+    const kgPos = Math.max(0, kg);
+    return { kg, balanza, totalKg, faltaKg: Math.max(0, totalKg - kgPos), pct: totalKg > 0 ? Math.min(100, (kgPos / totalKg) * 100) : 0 };
+  }
+
   // ---------- datos compartidos por todas las pantallas ----------
   function computeCtx() {
     const dayStats = computeDayStats();
@@ -1467,14 +1513,17 @@ function todayISO() {
     const todayClosed = !!(dayMeta[todayStr] && dayMeta[todayStr].closed);
     const settled = dayStats.filter((d) => !(d.date === todayStr && !d.closed));
 
-    const totalKgToLose = Math.max(0, goal.currentWeight - goal.goalWeight);
-    const goalKcal = totalKgToLose * KCAL_PER_KG;
+    const wSorted = weighIns.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
     const totalDeficit = settled.reduce((s, d) => s + d.net, 0);
-    const pct = goalKcal > 0 ? Math.min(100, Math.max(0, (totalDeficit / goalKcal) * 100)) : 0;
-    const remaining = goalKcal - totalDeficit;
+    const bajado = kilosBajados(wSorted, totalDeficit);
+    // El plan diario sigue saliendo del déficit cargado (es estable en el día);
+    // los kilos que se muestran salen de kilosBajados.
+    const goalKcal = bajado.totalKg * KCAL_PER_KG;
+    const pct = bajado.pct;
     const daysCount = dayStats.length;
-    const kgLost = totalDeficit / KCAL_PER_KG;
-    const daysLeft = daysBetween(todayISO(), goal.goalDate);
+    const kgLost = bajado.kg;
+    // 0 = la fecha objetivo ya pasó o no hay: nunca más "NaN días".
+    const daysLeft = fechaObjetivoValida(goal.goalDate) ? dayDiff(todayStr, goal.goalDate) : 0;
     const streak = computeDeficitStreak(settled);
     const badges = computeBadges({ streak, kgLost: Math.max(0, kgLost), pct });
 
@@ -1485,30 +1534,37 @@ function todayISO() {
     const avgGasto = daysCount ? dayStats.reduce((s, d) => s + d.gasto, 0) / daysCount : goal.maintenance;
     const avgNet = daysCount ? totalDeficit / daysCount : 0;
 
-    const proteinTarget = goal.proteinTarget || calcProteinTarget(goal.currentWeight);
+    const proteinTarget = goal.proteinTarget || calcProteinTarget(pesoActual());
     const todayProtein = todayStats ? todayStats.protein : 0;
 
-    const wSorted = weighIns.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    // Ajuste sugerido del gasto base (v27). La diferencia entre la balanza y lo
+    // cargado se suma al gasto base que tenías ESOS días (el congelado en cada
+    // día), no al de hoy: antes se sumaba al de hoy y cada "Aplicar" volvía a
+    // pedir 150 kcal más. Pide 14 días cargados entre dos pesajes, así medio
+    // kilo de agua no la dispara.
     let calibration = null;
-    const CALIBRATION_WINDOW_DAYS = 21;
-    const recientes = wSorted.filter((w) => daysBetween(w.date, todayISO()) <= CALIBRATION_WINDOW_DAYS);
+    const CALIBRATION_WINDOW_DAYS = 28, CALIBRATION_MIN_DAYS = 14;
+    const recientes = wSorted.filter((w) => dayDiff(w.date, todayStr) <= CALIBRATION_WINDOW_DAYS);
     if (recientes.length >= 2) {
       const first = recientes[0], last = recientes[recientes.length - 1];
-      const days = daysBetween(first.date, last.date);
-      if (days >= 5) {
+      const days = dayDiff(first.date, last.date);
+      const enRango = dayStats.filter((d) => d.date >= first.date && d.date <= last.date);
+      if (days >= CALIBRATION_MIN_DAYS && enRango.length >= CALIBRATION_MIN_DAYS) {
         const actualKgLost = first.weight - last.weight;
         const actualKcalDeficit = actualKgLost * KCAL_PER_KG;
-        const trackedKcalDeficit = dayStats.filter((d) => d.date >= first.date && d.date <= last.date).reduce((s, d) => s + d.net, 0);
+        const trackedKcalDeficit = enRango.reduce((s, d) => s + d.net, 0);
         const discrepancyPerDay = (actualKcalDeficit - trackedKcalDeficit) / days;
+        const baseEsosDias = enRango.reduce((s, d) => s + baseDe(d.date), 0) / enRango.length;
         if (Math.abs(discrepancyPerDay) > 80) {
           const MAX_ADJUSTMENT_PER_STEP = 400;
           const MIN_MAINTENANCE = 1200;
           const capped = Math.max(-MAX_ADJUSTMENT_PER_STEP, Math.min(MAX_ADJUSTMENT_PER_STEP, discrepancyPerDay));
-          const suggested = Math.max(MIN_MAINTENANCE, Math.round(goal.maintenance + capped));
-          // Si ya postergaste exactamente esta sugerencia, no insistimos. Vuelve
-          // a aparecer sola cuando un pesaje nuevo cambie el número.
-          if (suggested !== calibrationDismissed) {
-            calibration = { discrepancyPerDay, cappedAdjustment: capped, suggestedMaintenance: suggested, days, actualKgLost };
+          const suggested = Math.max(MIN_MAINTENANCE, Math.round((baseEsosDias + capped) / 10) * 10);
+          const pospuesta = Number(goal.calibracionPospuesta) || 0;
+          // Si ya está aplicado (o casi), o la postergaste y el número no cambió
+          // bastante, no se muestra.
+          if (Math.abs(suggested - goal.maintenance) >= 50 && !(pospuesta && Math.abs(suggested - pospuesta) < 100)) {
+            calibration = { discrepancyPerDay, cappedAdjustment: capped, suggestedMaintenance: suggested, days, actualKgLost, trackedKgLost: trackedKcalDeficit / KCAL_PER_KG };
           }
         }
       }
@@ -1530,8 +1586,8 @@ function todayISO() {
     }
 
     return {
-      dayStats, todayStr, todayStats, todayClosed, settled, goalKcal, totalDeficit, pct,
-      remaining, daysCount, kgLost, daysLeft, streak, badges,
+      dayStats, todayStr, todayStats, todayClosed, settled, goalKcal, totalDeficit, pct, bajado,
+      daysCount, kgLost, daysLeft, streak, badges,
       avgConsumed, avgProtein, avgCarbs, avgFat, avgGasto, avgNet,
       proteinTarget, todayProtein, wSorted, calibration, missingDates,
       showGapBanner: missingDates.length > 0 && !gapChoiceMade,
@@ -1551,7 +1607,9 @@ function todayISO() {
   function metaDiaria(c) {
     const antes = c.settled.filter((d) => d.date !== c.todayStr).reduce((s, d) => s + d.net, 0);
     const falta = c.goalKcal - antes;
-    return falta > 0 ? falta / c.daysLeft : 0;
+    if (falta <= 0) return 0;
+    // Con la fecha vencida (daysLeft 0) o muy cerca, manda el tope.
+    return Math.min(DEFICIT_DIARIO_MAX, falta / Math.max(1, c.daysLeft));
   }
 
   function formEditarComida(m) {
@@ -2222,14 +2280,16 @@ function todayISO() {
     h += `<div class="card">
       <div class="title" style="margin-bottom:12px;">Objetivo</div>
       <div class="grid2" style="margin-bottom:12px;">
-        <div><label class="label">Peso actual (kg)</label><input type="text" inputmode="decimal" value="${esc(goal.currentWeight)}" onchange="updateGoalField('currentWeight', this.value, true)"></div>
+        <div><label class="label">Peso inicial (kg)</label><input type="text" inputmode="decimal" value="${esc(goal.currentWeight)}" onchange="updateGoalField('currentWeight', this.value, true)"></div>
         <div><label class="label">Peso objetivo (kg)</label><input type="text" inputmode="decimal" value="${esc(goal.goalWeight)}" onchange="updateGoalField('goalWeight', this.value, true)"></div>
       </div>
       <div class="grid2">
-        <div><label class="label">Fecha objetivo</label><input type="date" value="${esc(goal.goalDate)}" onchange="updateGoalField('goalDate', this.value, false)"></div>
+        <div><label class="label">Fecha objetivo</label><input type="date" min="${addDaysISO(todayISO(), 1)}" value="${esc(goal.goalDate)}" onchange="updateGoalField('goalDate', this.value, false)"></div>
         <div><label class="label">Gasto base diario (kcal)</label><input type="number" value="${esc(goal.maintenance)}" onchange="updateGoalField('maintenance', this.value, true)"></div>
       </div>
-      <div class="xs dim" style="margin-top:10px;">Tu gasto base es donde arranca la barra de Hoy. Lo que hagas en el día lo sumás desde el +, o moviendo la barra hasta lo que diga tu reloj.</div>
+      ${objetivoMsg ? `<div class="small" role="alert" style="margin-top:10px;line-height:1.45;color:var(--rojoTexto);font-weight:700;">${esc(objetivoMsg)}</div>` : ""}
+      <div class="xs dim" style="margin-top:10px;">Peso inicial: con el que arrancaste. Tu peso de hoy sale de tus pesajes en Progreso.</div>
+      <div class="xs dim" style="margin-top:6px;">Tu gasto base es donde arranca la barra de Hoy. Lo que hagas en el día lo sumás desde el +, o moviendo la barra hasta lo que diga tu reloj.</div>
     </div>`;
 
     h += `<div class="card">
@@ -2257,7 +2317,7 @@ function todayISO() {
 
     h += `<div class="card">
       <div class="title" style="margin-bottom:10px;">Proteína diaria</div>
-      <div class="grid2" style="margin-bottom:10px;"><div><label class="label">Gramos por día</label><input type="number" value="${esc(goal.proteinTarget || calcProteinTarget(goal.currentWeight))}" onchange="updateGoalField('proteinTarget', this.value, true)"></div></div>
+      <div class="grid2" style="margin-bottom:10px;"><div><label class="label">Gramos por día</label><input type="number" value="${esc(goal.proteinTarget || calcProteinTarget(pesoActual()))}" onchange="updateGoalField('proteinTarget', this.value, true)"></div></div>
       <div class="xs dim" style="margin-bottom:12px;">Por defecto, 1,8 g por kg de tu peso actual. Lo podés pisar con tu propio número.</div>
       <button class="btn-secondary" onclick="recalcProteinTarget()">Recalcular (1,8 g/kg)</button>
     </div>`;
@@ -2624,14 +2684,18 @@ function todayISO() {
         </div>`;
   }
   function explicacionHTML(c, e) {
-    const antes = c.settled.filter((d) => d.date !== c.todayStr).reduce((s, d) => s + d.net, 0);
-    const falta = Math.max(0, c.goalKcal - antes);
+    const objetivoKg = esc(String(goal.goalWeight).replace(".", ","));
+    const dias = `${c.daysLeft} día${c.daysLeft !== 1 ? "s" : ""}`;
+    const deDonde = e.meta <= 0 ? "Ya llegaste a tu objetivo: tu número es para mantenerte."
+      : c.daysLeft <= 0 ? `Tu fecha objetivo ya pasó: elegí una nueva en Ajustes. Mientras tanto, tu déficit queda en ${kcal(DEFICIT_DIARIO_MAX)} kcal por día, el máximo.`
+      : e.meta >= DEFICIT_DIARIO_MAX ? `Tu déficit sale de lo que te falta para llegar a ${objetivoKg} kg en ${dias}. Tiene un tope de ${kcal(DEFICIT_DIARIO_MAX)} kcal por día para que nunca comas demasiado poco.`
+      : `Tu déficit sale de lo que te falta para llegar a ${objetivoKg} kg, repartido en ${dias}.`;
     const partes = [`tu base ${kcal(e.info.base)}`].concat(e.info.items.map((x) => `${x.nombre.toLowerCase()} ${kcal(x.kcal)}`));
     if (e.info.suelto > 0) partes.push(`ejercicio ${kcal(e.info.suelto)}`);
     if (Math.round(e.info.ajuste) !== 0) partes.push(`${e.info.deApp ? "según tu app" : "a mano"} ${e.info.ajuste > 0 ? "+" : "−"}${kcal(Math.abs(e.info.ajuste))}`);
     return `<div class="p-explica">
         <div><b>Tu número de hoy es ${kcal(e.numero)}:</b> lo que gastás (${kcal(e.gasto)}) menos el déficit que necesitás por día (${kcal(e.meta)}).</div>
-        <div class="dim" style="margin-top:6px">${e.meta > 0 ? `Tu déficit sale de las ${kcal(falta)} kcal que te faltan para llegar a ${esc(String(goal.goalWeight).replace(".", ","))} kg, repartidas en ${c.daysLeft} día${c.daysLeft !== 1 ? "s" : ""}.` : "Ya llegaste a tu objetivo: tu número es para mantenerte."}</div>
+        <div class="dim" style="margin-top:6px">${deDonde}</div>
         <div class="dim" style="margin-top:6px">Lo que gastás: ${partes.join(", ")}. Lo cambiás en "Tu gasto de hoy".</div>
         <button class="chip chip-btn ${e.cheat ? "cheat-on" : "dim"}" style="margin-top:10px" onclick="toggleCheat('${e.fecha}')">${icon("cheat", e.cheat ? "var(--cheat)" : "var(--textDim)", 14)} ${e.cheat ? "Quitar día cheat" : "Marcar día cheat"}</button>
       </div>`;
@@ -2905,10 +2969,11 @@ function todayISO() {
   function nutrientesHoyHTML(c, abierta) {
     const comidas = c.todayStats ? c.todayStats.meals : [];
     const conDetalle = comidas.filter((m) => m.nutrientes);
+    // v27: sin datos de vitaminas, la tarjeta no se dibuja (antes ocupaba lugar
+    // solo para decir que no había nada).
+    if (!conDetalle.length) return "";
     let frase, chips = "", resumen = "";
-    if (!comidas.length) frase = "Todavía no comiste nada hoy: tus nutrientes arrancan con la primera comida.";
-    else if (!conDetalle.length) frase = "Las comidas de hoy no tienen detalle de vitaminas y minerales.";
-    else {
+    {
       const nd = nutrientesDeComidas(comidas);
       const n = nd.n, refs = refsNutrientes();
       const prioridad = ["fibra_g", "calcio_mg", "vitamina_d_ug", "potasio_mg", "magnesio_mg", "hierro_mg", "vitamina_c_mg"];
@@ -2996,36 +3061,8 @@ function todayISO() {
     if (abierta) h += `<div style="margin-top:10px">${miniDiasHTML(w.s, false)}</div><button class="p-subrayado" onclick="setTab('progreso')">Ver tu semana</button>`;
     return h + `</div>`;
   }
-  function objetivoHTML(c, abierta, enProgreso) {
-    const kg = Math.max(0, c.kgLost);
-    const totalKg = Math.max(0, goal.currentWeight - goal.goalWeight);
-    const cab = enProgreso
-      ? `<div class="p-cab"><span class="p-cab-titulo">${icon("bandera", "var(--acento)", 20, 2.2)}Tu objetivo</span><span class="p-cab-resumen">${c.daysLeft} día${c.daysLeft !== 1 ? "s" : ""}</span></div>`
-      : cabecera("objetivo", "bandera", "Tu objetivo", abierta ? "" : `${kg.toFixed(1).replace(".", ",")} de ${totalKg.toFixed(0)} kg`, abierta);
-    let h = `<div class="p-tarjeta">${cab}`;
-    if (abierta || enProgreso) {
-      h += `<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:10px">
-          <div><span style="font-size:30px;font-weight:800;letter-spacing:-.6px">${kg.toFixed(1).replace(".", ",")}</span> <span class="small dim" style="font-weight:700">de ${totalKg.toFixed(0)} kg menos</span></div>
-          <div class="small dim">${c.pct.toFixed(0)} %</div>
-        </div>
-        <div class="p-barra" style="color:var(--bien);margin-top:10px"><i class="llena" style="width:${c.pct.toFixed(1)}%"></i></div>
-        <div class="row small dim" style="justify-content:space-between;margin-top:8px">
-          <span>${c.remaining > 0 ? `Faltan <b style="color:var(--text)">${kcal(c.remaining)}</b> kcal` : `<b style="color:var(--bienTexto)">¡Objetivo cumplido!</b>`}</span>
-          <span>${c.daysLeft} día${c.daysLeft !== 1 ? "s" : ""}</span>
-        </div>`;
-      if (c.streak > 0 || c.badges.length) {
-        h += `<div class="row gap8" style="margin-top:12px;flex-wrap:wrap">`;
-        if (c.streak > 0) h += `<span class="badge-pill">${icon("flame", "var(--ojo)", 14)} ${c.streak} día${c.streak !== 1 ? "s" : ""} seguido${c.streak !== 1 ? "s" : ""}</span>`;
-        h += c.badges.map((b) => `<span class="badge-pill">${b.icon} ${esc(b.label)}</span>`).join("");
-        h += `</div>`;
-      }
-    }
-    return h + `</div>`;
-  }
-
   // ---------- "Tu meta" en Hoy (v20) ----------
   //
-  // Los kilos son los de tu déficit acumulado (o tu peso, si cargaste pesajes).
   // El ritmo sale de los últimos 7 días cerrados: con eso se dice si llegás a
   // tiempo para tu fecha, o cuánto tenés que bajar por semana para llegar.
   function ritmoDeLaSemana(c) {
@@ -3034,26 +3071,33 @@ function todayISO() {
     const prom = ult.reduce((s, d) => s + d.net, 0) / ult.length;
     return (prom * 7) / KCAL_PER_KG;
   }
-  function metaHoyHTML(c, abierta) {
-    const kg = Math.max(0, c.kgLost);
-    const totalKg = Math.max(0, goal.currentWeight - goal.goalWeight);
-    const faltaKg = Math.max(0, totalKg - kg);
-    const pct = totalKg > 0 ? Math.min(100, (kg / totalKg) * 100) : 0;
+  // v27: una sola tarjeta "Tu meta" para Hoy y Progreso (antes Progreso tenía
+  // su propia "Tu objetivo", con otro número de kilos). Los kilos salen de
+  // kilosBajados: tu balanza si te pesaste 2 veces o más, si no, estimados.
+  function metaHTML(c, abierta, enProgreso) {
+    const b = c.bajado;
+    const kg = Math.max(0, b.kg);
+    const totalKg = b.totalKg, faltaKg = b.faltaKg, pct = b.pct;
     const ritmo = ritmoDeLaSemana(c);
     const necesario = c.daysLeft > 0 ? faltaKg / (c.daysLeft / 7) : 0;
     const k1 = (v) => Math.abs(v).toFixed(1).replace(".", ",");
+    const kTot = (Math.round(totalKg * 10) / 10).toLocaleString("es-AR");
+    const fuente = b.balanza ? "según tu balanza" : "estimado";
     let lectura;
     if (faltaKg <= 0) lectura = "¡Llegaste a tu meta!";
-    else if (ritmo == null) lectura = "Cuando cierres algunos días, acá ves si llegás a tiempo para tu fecha.";
-    else if (ritmo >= necesario) lectura = "Vas bien: a este ritmo llegás a tiempo para tu fecha.";
-    else lectura = `Para llegar a tiempo necesitás bajar ${k1(necesario)} kg por semana.`;
-    const cab = cabecera("objetivo", "bandera", "Tu meta", abierta ? "" : `${k1(kg)} de ${totalKg.toFixed(0)} kg`, abierta);
+    else if (c.daysLeft <= 0) lectura = `${goal.goalDate ? "Tu fecha objetivo ya pasó." : "No tenés fecha objetivo."} Elegí una nueva en Ajustes.<button class="p-subrayado" style="display:block;font-size:13px;margin-top:2px;min-height:36px" onclick="setTab('ajustes')">Cambiar la fecha</button>`;
+    else if (ritmo == null) lectura = "Cuando cargues algunos días, acá ves si llegás a tiempo para tu fecha.";
+    else if (ritmo >= necesario) lectura = `Vas bien: a este ritmo llegás a tiempo. Faltan ${c.daysLeft} día${c.daysLeft !== 1 ? "s" : ""}.`;
+    else lectura = `Para llegar a tiempo necesitás bajar ${k1(necesario)} kg por semana. Faltan ${c.daysLeft} día${c.daysLeft !== 1 ? "s" : ""}.`;
+    const cab = enProgreso
+      ? `<div class="p-cab"><span class="p-cab-titulo">${icon("bandera", "var(--acento)", 20, 2.2)}Tu meta</span></div>`
+      : cabecera("objetivo", "bandera", "Tu meta", abierta ? "" : `${k1(kg)} de ${kTot} kg`, abierta);
     let h = `<div class="p-tarjeta">${cab}`;
-    if (abierta) {
+    if (abierta || enProgreso) {
       h += `<div style="display:flex;flex-direction:column;gap:12px;margin-top:10px">
           <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap">
             <span style="font-size:40px;font-weight:800;letter-spacing:-1px;line-height:1">${k1(kg)}</span>
-            <span style="font-size:15px;font-weight:600;color:var(--textDim)">de ${totalKg.toFixed(0)} kg</span>
+            <span style="font-size:15px;font-weight:600;color:var(--textDim)">de ${kTot} kg, ${fuente}</span>
             <span style="margin-left:auto;font-size:15px;font-weight:800;color:var(--bienTexto)">${Math.round(pct)} %</span>
           </div>
           <div class="p-barra" style="color:var(--bien)"><i class="llena" style="width:${pct.toFixed(1)}%"></i></div>
@@ -3063,6 +3107,12 @@ function todayISO() {
           </div>
           <div style="font-size:13px;line-height:1.45;color:var(--textDim);background:var(--bg);border-radius:14px;padding:10px 12px">${lectura}</div>
         </div>`;
+      if (enProgreso && (c.streak > 0 || c.badges.length)) {
+        h += `<div class="row gap8" style="margin-top:12px;flex-wrap:wrap">`;
+        if (c.streak > 0) h += `<span class="badge-pill">${icon("flame", "var(--ojo)", 14)} ${c.streak} día${c.streak !== 1 ? "s" : ""} seguido${c.streak !== 1 ? "s" : ""}</span>`;
+        h += c.badges.map((x) => `<span class="badge-pill">${x.icon} ${esc(x.label)}</span>`).join("");
+        h += `</div>`;
+      }
     }
     return h + `</div>`;
   }
@@ -3077,7 +3127,7 @@ function todayISO() {
       <div class="p-cabeza">
         <div>
           <div class="p-dia">${esc(dia.charAt(0).toUpperCase() + dia.slice(1))}</div>
-          <div class="p-sub">${goal.goalDate && c.daysLeft > 0 ? `${c.daysLeft} día${c.daysLeft !== 1 ? "s" : ""} para tu meta` : esc(ahora.toLocaleDateString("es-AR", { month: "long", year: "numeric" }))}</div>
+          <div class="p-sub">${c.daysLeft > 0 ? `${c.daysLeft} día${c.daysLeft !== 1 ? "s" : ""} para tu meta` : goal.goalDate ? "Tu fecha objetivo ya pasó" : esc(ahora.toLocaleDateString("es-AR", { month: "long", year: "numeric" }))}</div>
         </div>
         <div style="display:flex;align-items:center;gap:2px">
           <span class="p-hora">${icon(deDia ? "sun" : "moon", deDia ? "#E8A100" : "var(--textDim)", 16, 2)}<span id="reloj-hoy">${horaLocal()}</span></span>
@@ -3130,7 +3180,7 @@ function todayISO() {
       else if (id === "comidas") h += comidasHTML(c, e, ab);
       else if (id === "nutrientes") h += nutrientesHoyHTML(c, ab);
       else if (id === "semana") h += semanaHoyHTML(c, ab);
-      else if (id === "objetivo") h += metaHoyHTML(c, ab);
+      else if (id === "objetivo") h += metaHTML(c, ab, false);
     });
     h += `<button class="p-editar-inicio" onclick="abrirEditarInicio()">${icon("pencil", "var(--text)", 16)}Editar tu inicio</button>`;
     return h + pieVersion() + `</div>`;
@@ -4464,19 +4514,34 @@ function todayISO() {
     if (!dias.length) return null;
     const comidas = [].concat.apply([], dias.map((d) => d.meals));
     const nd = nutrientesDeComidas(comidas);
+    const conDetalle = comidas.length - nd.sinDetalle;
+    // v27: si menos de la mitad de las comidas traen vitaminas y minerales, no
+    // hay veredicto: antes decía "te faltan 24" cuando lo que faltaban eran datos.
+    const sinDatos = conDetalle === 0 || conDetalle * 2 < comidas.length;
+    // Proteína, carbos y grasas las tiene toda comida: promedio sobre todos los días.
     const n = {};
-    Object.keys(nd.n).forEach((k) => { n[k] = nd.n[k] / dias.length; });
+    ["kcal", "proteinas_g", "carbohidratos_g", "grasas_g"].forEach((k) => { n[k] = nd.n[k] / dias.length; });
+    const base = { n, faltan: [], sobran: [], bien: [], sinDatos, dias: dias.length, total: comidas.length, sinDetalle: nd.sinDetalle, desde: dias[dias.length - 1].date, hasta: dias[0].date };
+    if (sinDatos) return base;
+    // Vitaminas y minerales: solo las comidas que las traen, y promedio solo
+    // sobre los días que tienen alguna.
+    const diasConDatos = dias.filter((d) => d.meals.some((m) => m.nutrientes));
+    const ndM = nutrientesDeComidas([].concat.apply([], diasConDatos.map((d) => d.meals.filter((m) => m.nutrientes))));
+    const nM = {};
+    Object.keys(ndM.n).forEach((k) => { nM[k] = ndM.n[k] / diasConDatos.length; });
+    Object.keys(nM).forEach((k) => { if (!(k in n)) n[k] = nM[k]; });
     const refs = refsNutrientes();
-    const faltan = [], sobran = [], bien = [];
+    const faltan = base.faltan, sobran = base.sobran, bien = base.bien;
+    base.diasConDatos = diasConDatos.length;
     N.NUTRIENTES.forEach((d) => {
       const v = n[d.k] || 0;
       if (d.ref === "meta" && refs[d.k]) { const p = v / refs[d.k]; (p < 0.7 ? faltan : bien).push({ d, v, ref: refs[d.k], p }); }
       else if (d.ref === "max" && refs[d.k]) { const p = v / refs[d.k]; (p > 1 ? sobran : bien).push({ d, v, ref: refs[d.k], p }); }
-      else if (d.ref === "kcal10" && n.kcal > 0) { const lim = (n.kcal * 0.1) / 9; const p = v / lim; (p > 1 ? sobran : bien).push({ d, v, ref: lim, p }); }
+      else if (d.ref === "kcal10" && nM.kcal > 0) { const lim = (nM.kcal * 0.1) / 9; const p = v / lim; (p > 1 ? sobran : bien).push({ d, v, ref: lim, p }); }
     });
     faltan.sort((a, b) => a.p - b.p);
     sobran.sort((a, b) => b.p - a.p);
-    return { n, faltan, sobran, bien, dias: dias.length, total: comidas.length, sinDetalle: nd.sinDetalle, desde: dias[dias.length - 1].date, hasta: dias[0].date };
+    return base;
   }
   function screenNutrientes(c) {
     const a = analisisNutrientes(c);
@@ -4505,12 +4570,13 @@ function todayISO() {
     const rango = periodoNutr === 7 ? "de la última semana" : periodoNutr === 30 ? "de los últimos 30 días" : "de todo lo que cargaste";
     h += `<div class="p-heroe sube" style="padding:18px">
         <div class="small dim" style="font-weight:600">Promedio por día ${rango}</div>
-        <p style="margin:6px 0 0;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-.4px;text-wrap:pretty">${frase}</p>
+        ${a.sinDatos ? `<p style="margin:6px 0 0;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-.4px;text-wrap:pretty">Todavía no hay datos de vitaminas.</p>
+        <p class="small dim" style="margin:6px 0 0;line-height:1.45">Las comidas que cargues desde ahora los traen. Por ahora, mirá proteína, carbos y grasas.</p>` : `<p style="margin:6px 0 0;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-.4px;text-wrap:pretty">${frase}</p>
         <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
           <span style="padding:6px 12px;border-radius:999px;background:var(--bienSuave);color:var(--bienTexto);font-size:13px;font-weight:700">${a.bien.length} bien</span>
           <span style="padding:6px 12px;border-radius:999px;background:var(--faltaSuave);color:var(--faltaTexto);font-size:13px;font-weight:700">${a.faltan.length} te falta${a.faltan.length !== 1 ? "n" : ""}</span>
           <span style="padding:6px 12px;border-radius:999px;background:var(--rojoSuave);color:var(--rojoTexto);font-size:13px;font-weight:700">${a.sobran.length} te sobra${a.sobran.length !== 1 ? "n" : ""}</span>
-        </div>
+        </div>`}
         <div class="grid3" style="gap:8px;margin-top:18px">
           ${anilloMacro("Proteína", promMacro("proteinas_g"), o.metas.p, "piso")}
           ${anilloMacro("Carbos", promMacro("carbohidratos_g"), o.metas.c, "techo")}
@@ -4543,7 +4609,9 @@ function todayISO() {
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${a.bien.map((x) => `<span style="padding:8px 12px;border-radius:12px;background:var(--bienSuave);color:var(--bienTexto);font-size:13px;font-weight:700">${esc(nombreVisible(x.d))}</span>`).join("")}</div>
       </div>`;
     }
-    h += `<p class="xs dim" style="margin:0;line-height:1.5">Comparado con lo recomendado para tu edad y sexo, en ${a.dias} día${a.dias !== 1 ? "s" : ""} cargado${a.dias !== 1 ? "s" : ""}. Te falta: menos del 70 % por día. Te sobra: pasaste el límite.${a.sinDetalle ? ` Se calcula con ${a.total - a.sinDetalle} de tus ${a.total} comidas; las otras no tienen detalle, así que las vitaminas pueden dar de menos.` : ""} ${esc(N.notaReferencias(goal.age, goal.gender === "female" ? "femenino" : "masculino"))}</p>`;
+    h += a.sinDatos
+      ? `<p class="xs dim" style="margin:0;line-height:1.5">Promedio de ${a.dias} día${a.dias !== 1 ? "s" : ""} cargado${a.dias !== 1 ? "s" : ""}.</p>`
+      : `<p class="xs dim" style="margin:0;line-height:1.5">Contra lo recomendado para tu edad y sexo. Vitaminas y minerales: promedio de ${a.diasConDatos} día${a.diasConDatos !== 1 ? "s" : ""} con datos${a.sinDetalle ? ` (${a.sinDetalle} de tus ${a.total} comidas no los traen)` : ""}. ${esc(N.notaReferencias(goal.age, goal.gender === "female" ? "femenino" : "masculino"))}</p>`;
     return h + planHTML(c) + pieVersion() + `</div>`;
   }
   // Tu plan (lo que antes estaba en Dieta): el tipo de dieta reparte tu número
@@ -4573,9 +4641,7 @@ function todayISO() {
     const ws = c.wSorted;
     const ultimo = ws.length ? ws[ws.length - 1] : null;
     const primero = ws.length ? ws[0] : null;
-    const bajado = primero && ultimo ? primero.weight - ultimo.weight : 0;
-    const diasPesaje = primero && ultimo ? Math.max(1, dayDiff(primero.date, ultimo.date)) : 0;
-    const ritmoSemanal = diasPesaje > 0 ? (bajado / diasPesaje) * 7 : 0;
+    const bajado = c.kgLost; // el mismo número que Tu meta
     const kg = Math.abs(w.deficit) / KCAL_PER_KG;
     let h = `<div class="p-pantalla">
       <div class="p-cabeza"><div class="p-titulo">Progreso</div><button class="icon-btn" onclick="setTab('ajustes')" aria-label="Ajustes">${icon("sliders", "var(--text)", 22)}</button></div>
@@ -4629,14 +4695,14 @@ function todayISO() {
         </div>`).join("")}
       </div>`;
     }
-    h += objetivoHTML(c, true, true);
+    h += metaHTML(c, true, true);
     // Peso: la curva real contra el plan, y los pesajes.
     h += `<div class="p-tarjeta">
         <div class="row" style="justify-content:space-between;align-items:center;gap:10px">
           <div>
             <div class="xs dim" style="font-weight:600">Tu peso</div>
             ${ultimo ? `<div style="font-size:26px;font-weight:800;letter-spacing:-.6px">${ultimo.weight.toFixed(1).replace(".", ",")} <span style="font-size:14px;font-weight:700">kg</span></div>` : `<div style="font-size:20px;font-weight:800">Todavía no te pesaste</div>`}
-            ${ultimo && primero && ws.length > 1 ? `<div class="small dim">${bajado >= 0 ? "Bajaste" : "Subiste"} ${Math.abs(bajado).toFixed(1).replace(".", ",")} kg, ${Math.abs(ritmoSemanal).toFixed(1).replace(".", ",")} por semana</div>` : `<div class="small dim">Pesate una vez por semana</div>`}
+            ${c.bajado.balanza ? `<div class="small dim">${bajado >= 0 ? "Bajaste" : "Subiste"} ${Math.abs(bajado).toFixed(1).replace(".", ",")} kg desde que arrancaste</div>` : `<div class="small dim">Pesate una vez por semana</div>`}
           </div>
           <div class="row gap14"><span class="xs dim"><span class="dash" style="background:var(--acento)"></span>Real</span><span class="xs dim"><span class="dash" style="background:var(--textDim)"></span>Plan</span></div>
         </div>
@@ -4678,7 +4744,7 @@ function todayISO() {
       const wasCapped = Math.abs(cal.discrepancyPerDay) > Math.abs(cal.cappedAdjustment);
       h += `<div class="p-tarjeta" style="box-shadow:inset 0 0 0 2px var(--ojo)">
         <div class="row gap8" style="align-items:center;margin-bottom:8px">${icon("tune", "var(--ojoTexto)", 17)}<div style="font-weight:800">Ajuste sugerido</div></div>
-        <div class="small dim" style="line-height:1.45;margin-bottom:12px">En ${cal.days} días ${kgWord} ${Math.abs(cal.actualKgLost).toFixed(1)} kg reales, pero lo registrado sugiere otro ritmo. Tu gasto base real parece estar ${dirWord}: cerca de <b style="color:var(--text)">${cal.suggestedMaintenance} kcal</b>, no ${goal.maintenance}.</div>
+        <div class="small dim" style="line-height:1.45;margin-bottom:12px">En ${cal.days} días ${kgWord} ${fmtKg(Math.abs(cal.actualKgLost))} kg en la balanza, y por lo que cargaste daba ${fmtKg(Math.abs(cal.trackedKgLost))} kg. Tu gasto base real parece estar ${dirWord}: cerca de <b style="color:var(--text)">${kcal(cal.suggestedMaintenance)} kcal</b>, no ${kcal(goal.maintenance)}.</div>
         ${Math.abs(cal.discrepancyPerDay) > 800 ? `<div class="xs" style="color:var(--rojoTexto);margin-bottom:10px">Este desajuste es muy grande para ser solo metabolismo: fijate si te faltó cargar alguna comida o algún día entero.</div>` : ""}
         ${wasCapped ? `<div class="xs dim" style="margin-bottom:10px">Para no sobrecorregir con pocos datos, el ajuste se aplica de a pasos de máximo 400 kcal/día.</div>` : ""}
         <div class="row gap10">
@@ -4732,16 +4798,14 @@ function todayISO() {
   // día y guarda el último hito festejado, para no repetirlo.
   const HITOS_KG = [1, 2, 3, 5, 10, 15, 20, 30];
   let premioActual = null;
-  function kgBajados(c) {
-    const ws = c.wSorted;
-    return ws.length >= 2 ? ws[0].weight - ws[ws.length - 1].weight : c.kgLost;
-  }
+  // El mismo número de kilos que Tu meta (kilosBajados en computeCtx).
+  function kgBajados(c) { return c.kgLost; }
   function calcularPremio(c) {
     const pr = goal.premios || {};
     if (!goal.onboarded || pr.ultimoDia === c.todayStr) return null;
     const kg = kgBajados(c);
     const hito = HITOS_KG.filter((h) => kg >= h && h > (pr.hitoKg || 0)).pop();
-    const pesajes = c.wSorted.length >= 2;
+    const pesajes = c.bajado.balanza;
     if (hito) return { tipo: "kilos", hito, kg, pesajes, streak: c.streak };
     const ayer = c.dayStats.find((d) => d.date === addDaysISO(c.todayStr, -1)) || null;
     if (!ayer || !ayer.meals.length || ayer.cheat) return null;
@@ -4797,7 +4861,7 @@ function todayISO() {
     return `<div class="premio-semana"><div class="premio-semana-titulo">${titulo}</div><div class="premio-dias">${celdas.map((x, i) => `<div class="premio-dia"><span class="premio-punto" style="background:${color[x.estado]};${x.estado === "cheat" ? "box-shadow:inset 0 0 0 2px var(--cheat);" : ""}${i === celdas.length - 1 ? "outline:2px solid var(--text);outline-offset:2px;" : ""}"></span><span class="premio-letra">${letra(x.fecha)}</span></div>`).join("")}</div></div>`;
   }
   function premioHTML(c, p) {
-    const totalKg = Math.max(0, goal.currentWeight - goal.goalWeight);
+    const totalKg = c.bajado.totalKg;
     const k1 = (v) => Math.abs(v).toFixed(1).replace(".", ",");
     const dias = (n) => `${n} día${n !== 1 ? "s" : ""} seguido${n !== 1 ? "s" : ""} en verde`;
     let etiqueta = "Al abrir el día", titulo = "¡Felicitaciones!", sub = "", medio = "";
