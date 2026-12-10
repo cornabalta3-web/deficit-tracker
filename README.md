@@ -12,8 +12,8 @@
 
 ## Novedades de la v28 (app de déficit)
 
-- **Gimnasio vuelve a Ejercicio.** En el + → Ejercicio está otra vez "Gimnasio", junto a Caminata, Fútbol y el resto: elegís el tiempo y la intensidad y suma las calorías al gasto, como antes.
-- **La pestaña aparte se llama "Rutinas".** Es para anotar series y kilos (y ver cuándo subir el peso). Por defecto no suma calorías, así que el gimnasio no se cuenta dos veces.
+- **Gimnasio vuelve a Ejercicio.** En el + → Ejercicio está otra vez "Gimnasio", junto a Caminata, Fútbol y el resto: elegís el tiempo y la intensidad y suma las calorías al gasto.
+- **Se sacó la pestaña de rutinas** (series, kilos, entrenamiento en vivo y progreso por ejercicio): no se usaba y complicaba. El + vuelve a tener solo Comida y Ejercicio.
 
 ## Novedades de la v27 (app de déficit)
 
