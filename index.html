@@ -354,7 +354,7 @@
 
   const N = window.Nutrientes;
   const KCAL_PER_KG = 7700;
-  const APP_VERSION = "v27-html · Hoy más simple, anillo semanal y números confiables";
+  const APP_VERSION = "v28-html · Gimnasio de vuelta en Ejercicio";
   const DEFAULT_GOAL = { currentWeight: null, goalWeight: null, goalDate: "", maintenance: 2200, height: null, age: null, gender: "male", onboarded: false, theme: "dark", tema: "auto", inicio: null, ejercicios: [], proteinTarget: null, dieta: "equilibrada", comidas: ["Desayuno", "Almuerzo", "Merienda", "Cena"] };
 
   let meals = [];
@@ -3438,7 +3438,10 @@ function todayISO() {
   };
   // Gimnasio queda en la tabla (lo usa el resumen del entrenamiento), pero no
   // en la grilla del +: se carga desde la pestaña Gimnasio, una sola vez.
-  const ACTIVIDADES_GRILLA = Object.keys(ACTIVIDADES).filter((a) => a !== "Gimnasio");
+  // Gimnasio vuelve a la grilla (v28): para cargar rápido tiempo e intensidad,
+  // como cualquier otra actividad. La pestaña Rutinas es el registro de series
+  // y kilos, y por defecto no suma calorías, así que no se cuenta dos veces.
+  const ACTIVIDADES_GRILLA = Object.keys(ACTIVIDADES);
   const INTENSIDADES = [["suave", "Suave"], ["media", "Media"], ["fuerte", "Fuerte"]];
   function pesoActual() {
     const ws = weighIns.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -3555,7 +3558,7 @@ function todayISO() {
   }
   function pestanasCarga() {
     const p = (id, nombre, ic) => `<button role="tab" aria-selected="${capturaTab === id}" onclick="elegirPestanaCarga('${id}')">${icon(ic, "currentColor", 18, 2.2)}${nombre}</button>`;
-    return `<div class="p-pestanas" role="tablist" aria-label="Qué querés cargar">${p("comida", "Comida", "cubiertos")}${p("ejercicio", "Ejercicio", "llama")}${p("gimnasio", "Gimnasio", "pesa")}</div>`;
+    return `<div class="p-pestanas" role="tablist" aria-label="Qué querés cargar">${p("comida", "Comida", "cubiertos")}${p("ejercicio", "Ejercicio", "llama")}${p("gimnasio", "Rutinas", "pesa")}</div>`;
   }
   function momentosChips(fecha) {
     const sel = momentoPorDefecto(fecha);
@@ -3669,7 +3672,7 @@ function todayISO() {
       }).join("")}</div>
       <div class="p-titulito">O elegí</div>`;
     }
-    h += `<div role="group" aria-label="Actividad" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">${ACTIVIDADES_GRILLA.map((a) => `<button class="p-elegir" style="font-size:14px;padding:0 4px${a === "Otro" ? ";grid-column:span 2" : ""}" aria-pressed="${ej.act === a}" onclick="ejElegir('act', '${a}')">${a}</button>`).join("")}</div>
+    h += `<div role="group" aria-label="Actividad" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">${ACTIVIDADES_GRILLA.map((a) => `<button class="p-elegir" style="font-size:14px;padding:0 4px${a === "Otro" && ACTIVIDADES_GRILLA.length % 4 === 3 ? ";grid-column:span 2" : ""}" aria-pressed="${ej.act === a}" onclick="ejElegir('act', '${a}')">${a}</button>`).join("")}</div>
       <div style="display:flex;flex-direction:column;gap:8px">
         <div class="p-titulito">¿Cuánto tiempo?</div>
         <div role="group" aria-label="Minutos" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px">${[15, 30, 45, 60, 90].map((m) => `<button class="p-elegir" style="font-size:14px;padding:0 2px" aria-pressed="${ej.min === m}" onclick="ejElegir('min', ${m})">${m} min</button>`).join("")}<button class="p-elegir" style="font-size:14px;padding:0 2px" aria-pressed="${ej.min === "otro"}" onclick="ejElegir('min', 'otro')">Otro</button></div>

@@ -10,6 +10,11 @@
 - `netlify.toml` — configuración de Netlify.
 - `manifest.json` + `icons/` — para que al agregarla a la pantalla de inicio tenga ícono y nombre propios.
 
+## Novedades de la v28 (app de déficit)
+
+- **Gimnasio vuelve a Ejercicio.** En el + → Ejercicio está otra vez "Gimnasio", junto a Caminata, Fútbol y el resto: elegís el tiempo y la intensidad y suma las calorías al gasto, como antes.
+- **La pestaña aparte se llama "Rutinas".** Es para anotar series y kilos (y ver cuándo subir el peso). Por defecto no suma calorías, así que el gimnasio no se cuenta dos veces.
+
 ## Novedades de la v27 (app de déficit)
 
 Una versión para que la app sea más simple y que los números cierren.
