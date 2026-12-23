@@ -73,7 +73,7 @@ Reglas:
   - Estimá el tamaño de las porciones con criterio realista de porción de restaurante/casa (no la porción "ideal" o mínima de un plan nutricional).
   - Ante la duda entre dos estimaciones razonables, elegí la más alta, no la más conservadora.
 - Esto puede ser SOLO UNA COMIDA — no asumas que es todo lo que la persona comió en el día.
-- Si la persona da directamente un número total de calorías consumidas en esta comida o en el día, usá ESE número tal cual, y en ese caso protein_g/carbs_g/fat_g y todo el detalle quedan en 0.
+- Si la persona da directamente un número total de calorías consumidas en esta comida o en el día, usá ESE número tal cual, y en ese caso protein_g/carbs_g/fat_g quedan en 0.
 - Si hay una foto, identificá los alimentos visibles y estimá porciones realistas.
 - total_expenditure_kcal: SOLO si se menciona explícitamente un gasto calórico TOTAL del día reportado por una app. Si no, poné null.
 - exercise_kcal: si se menciona ejercicio específico realizado, estimá las kcal quemadas SOLO por esa actividad puntual. Si no, poné null.
@@ -83,8 +83,6 @@ Reglas:
 - Si la persona dice cuánto pesaba la comida (en gramos, con balanza), usá ese peso: es más confiable que lo que se ve en la foto.
 - Si te pasa correcciones suyas de análisis anteriores y esta comida es la misma o muy parecida, usá la cifra que ella corrigió como referencia: esas son sus porciones y sus recetas reales.
 - preguntas: si algo que no se puede saber por la foto ni por el relato cambia mucho las calorías (si es frito en aceite, hecho en freidora de aire, al horno o a la plancha; si lleva aceite, manteca o aderezo y cuánto; el tamaño real de la porción; si es el plato entero o la mitad), hacé hasta 2 preguntas cortas, cada una con 2 a 4 opciones de respuesta de pocas palabras. Igual devolvé tu mejor estimación con todo lo demás. Si no hay ninguna duda que cambie más de unas 100 kcal, o si la persona ya contestó aclaraciones, devolvé la lista vacía.
-- detalle: el resto de los macronutrientes, las vitaminas y los minerales de ESTA comida. Acá NO apliques el sesgo hacia arriba de las calorías: sobreestimar vitaminas te haría creer que estás cubierto cuando no. Si el relato es solo de actividad, sin comida, todo el detalle va en 0.
-${REGLAS_DETALLE}
 
 No inventes datos que no estén sugeridos por el contenido.`;
 
@@ -111,17 +109,11 @@ const ESQUEMA_NUTRICION = {
         additionalProperties: false,
       },
     },
-    detalle: {
-      type: "object",
-      properties: numeros(CAMPOS_DETALLE),
-      required: CAMPOS_DETALLE,
-      additionalProperties: false,
-    },
   },
   required: [
     "consumed_kcal", "protein_g", "carbs_g", "fat_g",
     "total_expenditure_kcal", "exercise_kcal",
-    "summary", "nutrition_score", "nutrition_comment", "preguntas", "detalle",
+    "summary", "nutrition_score", "nutrition_comment", "preguntas",
   ],
   additionalProperties: false,
 };
@@ -231,7 +223,10 @@ function textoSugerencias(s) {
 // de la app original, que nunca lo manda. Un perfil con `armarTexto` no lleva
 // dictado ni foto: el texto lo arma el servidor con lo que manda la app.
 const PERFILES = {
-  deficit: { system: SYSTEM_PROMPT, schema: ESQUEMA_NUTRICION },
+  // v29: la app de déficit pide solo kcal y macros (sin los ~30 micronutrientes)
+  // y con esfuerzo bajo: el modelo razona menos y genera mucho menos, que es
+  // de donde salía casi toda la espera. Los otros perfiles quedan como estaban.
+  deficit: { system: SYSTEM_PROMPT, schema: ESQUEMA_NUTRICION, effort: "low" },
   nutrientes: { system: SYSTEM_PROMPT_NUTRIENTES, schema: ESQUEMA_NUTRIENTES },
   sugerencias: { system: SYSTEM_PROMPT_SUGERENCIAS, schema: ESQUEMA_SUGERENCIAS, armarTexto: (payload) => textoSugerencias(payload.sugerencia) },
 };
@@ -395,7 +390,7 @@ exports.handler = async function (event) {
         max_tokens: MAX_TOKENS,
         system: perfil.system,
         messages: [{ role: "user", content: bloques }],
-        output_config: { format: { type: "json_schema", schema: perfil.schema } },
+        output_config: { format: { type: "json_schema", schema: perfil.schema }, ...(perfil.effort ? { effort: perfil.effort } : {}) },
       }),
     });
   } catch (e) {

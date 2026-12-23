@@ -10,6 +10,10 @@
 - `netlify.toml` — configuración de Netlify.
 - `manifest.json` + `icons/` — para que al agregarla a la pantalla de inicio tenga ícono y nombre propios.
 
+## Novedades de la v29 (app de déficit)
+
+- **Análisis más rápido.** El análisis de una comida pide solo calorías, proteína, carbohidratos y grasas (ya no las ~30 vitaminas y minerales) y el modelo razona menos (`effort: "low"`). La pantalla Nutrientes sigue mostrando los macros; los micronutrientes quedan solo para las comidas cargadas antes. La app de mamá no cambia.
+
 ## Novedades de la v28 (app de déficit)
 
 - **Gimnasio vuelve a Ejercicio.** En el + → Ejercicio está otra vez "Gimnasio", junto a Caminata, Fútbol y el resto: elegís el tiempo y la intensidad y suma las calorías al gasto.
